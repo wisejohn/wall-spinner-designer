@@ -1,0 +1,21 @@
+/* Design library dialog (js/library.js). Builds on the .dialog styles in app.css. */
+.lib-dialog { width: min(820px, 94vw); max-height: 90vh; flex-direction: column; }
+.lib-dialog[open] { display: flex; }
+.lib-dialog input[type="text"], .lib-dialog input[type="search"] { min-width: 0; }
+.lib-dialog input[type="search"] { background: #11161c; border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+.lib-save { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.lib-tools { padding: 10px 16px 0; }
+.lib-list { flex: 1; overflow: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.lib-empty { padding: 30px 0; text-align: center; }
+.lib-item { display: flex; gap: 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
+.lib-item.current { border-color: rgba(56, 189, 248, 0.55); }
+.lib-thumb { flex: none; width: 76px; height: 76px; padding: 2px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; }
+.lib-thumb img { display: block; width: 72px; height: 72px; border-radius: 4px; }
+.lib-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lib-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-badge { font-size: 11px; font-weight: 500; color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.lib-actions button { padding: 3px 9px; font-size: 12px; }
+.lib-actions .lib-del:hover { border-color: var(--danger); color: var(--danger); }
+.lib-foot { padding: 10px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.lib-foot label { display: flex; align-items: center; gap: 6px; }
