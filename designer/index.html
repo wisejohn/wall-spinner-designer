@@ -59,7 +59,7 @@
     </main>
 
     <aside class="panel">
-      <section class="card">
+      <section class="card preview-card" id="preview-card" data-card="preview">
         <h2>Preview <span class="hint">front + flipped back disc</span></h2>
         <div class="preview-box"><canvas id="preview-small"></canvas></div>
         <div class="row gap">
@@ -67,6 +67,10 @@
           <button data-action="reset-anim" title="Reset rotation and time">Reset</button>
           <span class="speed-readout grow right"></span>
         </div>
+      </section>
+
+      <section class="card" data-card="animation">
+        <h2>Animation</h2>
         <div class="seg" id="mode-seg">
           <button data-mode="constant">Constant</button>
           <button data-mode="yoyo">Yo-yo</button>
