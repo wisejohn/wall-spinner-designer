@@ -1,0 +1,225 @@
+# Large spinner cut plan (planning doc)
+
+Status: plan only, nothing implemented. Written 2026-12-12.
+
+## Goal
+
+Build wall spinners up to 900–1220 mm (3–4 ft) in diameter on a laser whose bed is about **500 × 800 mm**. Take a design from the designer, split each disc into pieces that fit the bed, add joints, nest the pieces onto sheets, and give an assembly and balancing guide. The finished spinner must stay balanced and rotationally symmetric.
+
+### Your choices (answers so far)
+
+| Question | Answer | What it drives |
+| --- | --- | --- |
+| Bed | 500 × 800 mm ("I think": please confirm) | Usable area about 484 × 784 mm with an 8 mm margin |
+| Ply build | 2 × 3 mm Baltic birch, laminated, per disc | 2 layers, seams staggered between them |
+| Joint look | Decorative joints | Visible keys or dovetails on the face layer |
+| Finish and hanging | Painted or stained, bearing hub | Seams and glue lines can be hidden or picked out in paint. The hub needs a bearing pocket. |
+
+## Recommendation in one paragraph
+
+Split every disc into **concentric rings** (a round core plus outer pieces), and also into **identical sectors** when the outer area is joined all the way round (a rim). Laminate **two 3 mm layers** with the seams **staggered**. On the face layer, the core seam sits at about r = 225 mm. On the hidden back layer, it sits at about r = 170 mm. The 55 mm band between them is a glued **lap joint** that carries the load. Where the face-layer seam crosses an arm, it gets a **decorative key** (dovetail, jigsaw knob or bow-tie inlay). All the pieces in one layer are congruent, so the assembly is balanced by symmetry. What symmetry can't fix is real-world variation in ply density, thickness and glue. The tool handles that with a **weigh-and-arrange worksheet** and a **correction-mass calculator**. Build it as a **separate "Cut planner" page in this repo**. It reads `.spinner.json`, not the exported SVG, and reuses the designer's geometry and render scripts.
+
+---
+
+## 1. What the designer produces (input format)
+
+`.spinner.json` (`format: "wall-spinner-design"`, `version: 1`), from `designer/js/state.js`:
+
+- `disc`: `spokes` (arm count N), `cutouts` (repeat count M for cutout shapes), `diameter`, `hubDiameter`, `holeDiameter`, `rimWidth`, `clipToDisc`, `thickness`, `boltCount`, `boltDiameter`, `boltCircle`.
+- `colors`: `front`, `back`, `wall`, plus radial colour (`radial`, `frontOuter`, `backOuter`, `split` as % of the radius, `blend`).
+- `shapes[]`: the master arm in arm space (mm, origin at the centre, +y down, arm pointing to 12 o'clock). Each shape is a `stroke` (variable-width spine) or an `outline` (closed Bézier). It can have `mirror` (a mirrored copy about the arm axis) and `cut` (subtracted, repeated M times instead of N).
+- Optional `reference` (trace image). The planner ignores it.
+
+**Cut geometry**: `R.traceCut(design, res)` in `designer/js/render.js` paints the whole disc and traces it with marching squares. It returns `loops[]` with `outer`/`parent` nesting, plus area and cut length. Two limits matter at large sizes:
+
+1. The trace canvas is capped at 7000 px. At 1220 mm that is about **0.35 mm per px**, which is too coarse for joints that must fit. The fix is to trace one sector window at 0.05–0.1 mm and rotate copies of it, which is exact because the design is N-fold symmetric.
+2. There is no polygon boolean or offset library, so there is no kerf compensation, splitting or joint union yet.
+
+The design is fully described by N-fold rotational symmetry plus the hub, rim, holes and cutouts. That is why the planner should read the **design JSON**, not the flat SVG/DXF: it needs N, M, the hub and the rim to choose seams on symmetry lines and to check that the pieces are congruent.
+
+## 2. Approaches considered
+
+### A. Core plus outer pieces, single layer, puzzle joints
+
+One 6 mm layer. The core is cut out at r ≈ 225 mm and the arms are attached with jigsaw or dovetail joints.
+- ➕ Fewest pieces, simple to cut.
+- ➖ The joint is the only thing holding each arm, at its most stressed point (the root). Puzzle joints in plywood are weak in out-of-plane bending, and a 1.2 m spinner flexes. The joints need splice plates on the back anyway, and those are effectively a second layer done badly.
+
+### B. Laminated layers with staggered seams (brick-laid) — **recommended**
+
+Two (or more) thin layers. Each layer is split into pieces, and no seam in one layer lines up with a seam in the next. Every seam is backed by solid material, and the glued overlap transfers the load.
+- ➕ Strong. The glue area is large, and every joint becomes a lap joint. Thin ply cuts fast and cleanly with little char, and 3 mm parts nest well. Each layer stays fully congruent, so balance holds. The face layer can carry decorative joints, while the structure comes from the lap.
+- ➖ Twice the pieces, and glue-up takes care. Glue adds mass, a little unevenly, so the final balancing step is needed.
+
+### C. Splice plates (fish plates) on the back
+
+Single layer with butt seams, plus extra plates glued across each seam on the wall side.
+- ➕ Quick to add to approach A.
+- ➖ Adds local mass at each seam (identical per sector, so it stays balanced), looks bulky through the gaps between arms, and is weaker than a full lap. The planner keeps it as an **option for a 3rd, partial layer** (for example a stiffening ring over the face seam on the wall side) rather than as the main method.
+
+### D. Dowels or registration pins only
+
+- Pins **locate**, they don't carry load in a 6 mm build. The plan uses them for **alignment during glue-up** (3 mm holes, with bamboo skewers or 3 mm brass or steel rod), not as the joint.
+
+### E. Finger or box joints
+
+Finger joints join **edges at angles**, not flat panels in-plane. A flat finger joint (a "zipper" seam) is just a jigsaw seam with many small teeth, so it's offered as one decorative style. It has the most cut length and the tightest fit tolerance.
+
+### Joint styles for the face layer (decorative)
+
+| Style | Look | Fit difficulty | Notes |
+| --- | --- | --- | --- |
+| **Dovetail tab** | Crisp trapezoid key across each arm | Medium | One per arm crossing, sized to the arm width (about 35–50% of the width) |
+| **Bow-tie (butterfly) inlay key** | Separate key piece over a straight seam | Medium | Can be cut from contrasting ply or painted a different colour. All keys are identical, so balance holds. |
+| **Jigsaw knob** | Classic puzzle | Low | Most forgiving to fit, and the most "toy-like" |
+| **Zipper (finger) seam** | Row of small square teeth | High | Most cut time. A strong feature line. |
+
+Paint pairs well with any of these. With **radial colour**, set `colors.split` so the colour change falls on the core seam. The core is one colour and the outer pieces another, and they can be painted **before** glue-up for perfectly crisp edges.
+
+## 3. Geometry of the split
+
+### Seams are rings and sectors
+
+- **Ring seams**: circles at radii `r1 < r2 < …`. They don't break symmetry at any radius.
+- **Sector seams**: radial lines at `φ0 + j·360°/S`. They are only needed when material is joined all the way round (a rim, or arms that touch their neighbours), or when a ring band piece is still too big.
+- **Symmetry rule**: S must **divide N** (arm count) so that every sector is congruent. If cutouts cross a seam, S must also divide M. A ring seam must not cut through a hub cutout (or the planner warns).
+- **Stagger**: each layer has its own ring radii and its own sector offset `φ0`. Every layer's pieces stay congruent within that layer, because the design is invariant under 360°/S for any `φ0`. Default: the back layer's ring seams sit about 55 mm inside the face layer's, and its sector seams are offset by half a sector.
+
+A piece is `design ∩ band(r_i, r_i+1) ∩ sector(j)`, with joint features added along the seams. Each connected component becomes a piece. Without a rim, the arms beyond the core fall apart into one piece per arm automatically.
+
+### Sizes that fit a 484 × 784 mm usable bed
+
+The core is a disc of r ≤ about 237 mm, including knobs that stick out. That fits the 484 mm side. Worst case for the outer pieces is a **full annular sector** (rim designs) from r = 225 mm to R, at its best rotation:
+
+| Diameter | S=3 | S=4 | S=5 | S=6 | S=7 | S=8 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 900 mm (3 ft) | 779×338 ✓ (tight) | 636×291 ✓ | 529×268 ✓ | ✓ | ✓ | ✓ |
+| 1067 mm (3.5 ft) | 924×421 ✗ | 754×374 ✓ | 627×351 ✓ | ✓ | ✓ | ✓ |
+| 1220 mm (4 ft) | ✗ | ✗ | 717×428 ✓ | 610×415 ✓ | 529×407 ✓ | 467×402 ✓ |
+
+Arm-only designs (no rim) give much smaller pieces than these. But a long, sweeping blade at 1220 mm may need a **second ring seam** (for example at r ≈ 420 mm) or more sectors. The planner computes each piece's minimum bounding rectangle and suggests the fix. With N = 3 or 4 at 4 ft, S can't be raised, so the answer is always more ring seams.
+
+### Layer stack (default for your 2 × 3 mm choice)
+
+```
+radius →   0        170        225                    R
+face  (3) [==== core =========)(key)[=== arm piece ====]   visible: decorative key at r=225
+back  (3) [=== core ===)[========= arm piece ==========]   hidden: plain butt seam at r=170
+                       |<- lap ->|  glued overlap carries the load
+```
+
+For a 4 ft build, see "Stiffness" below. Three layers (face / mid / back) with seams at 225 / 170 / 280 is supported by the same model.
+
+### Kerf and fit
+
+- Kerf for 3 mm Baltic birch is typically 0.1–0.2 mm (measure it). The planner offsets outer boundaries **outwards** and holes **inwards** by kerf/2.
+- Joints get a separate **fit** setting (+ is looser, − is tighter, default 0.05 mm clearance per side for paint). Paint adds about 0.05 mm per coat, so joints that will be painted need clearance.
+- **Test coupon**: export a small strip of the chosen joint at fits −0.05 / 0 / +0.05 / +0.10 mm, plus a pin-hole gauge. Cut it once per material batch and pick the best fit.
+
+### Alignment
+
+- **Datum**: the axle hole on every layer, plus a cut **centring disc** that sits in it during glue-up.
+- **Pins**: 2 × Ø3 mm holes per outer piece, in the lap band (r 170–225) and in the outer overlap, passing through both layers at the same positions. Skewers or rod hold the layers in register while the glue sets. Each pin position is symmetric (identical in every sector).
+- **Labels** (optional engrave layer, blue): the piece ID and an arrow pointing to the centre, placed on **glue faces only**, so nothing shows after assembly.
+- **Paper layout**: reuse the existing tiled print template at 1:1 as a glue-up mat, with sector lines and piece IDs printed.
+
+### Grain and the back disc
+
+- Nesting allows each piece only **0° or 180°** relative to the sheet grain. Every piece of a layer then has the same grain direction relative to its arm, which keeps stiffness and stain appearance uniform. Rotating by 180° keeps the grain direction.
+- The back disc is the front disc flipped. To keep the better face (the laser top side) towards the viewer on **both** discs, the planner emits the back disc's pieces **mirrored**, in their own files. This is optional; flipping the cut pieces works too when everything is painted.
+
+## 4. Balance and symmetry
+
+1. **By design**: all S pieces in each layer are congruent, seams lie on symmetry lines, joint features and pins are copied per sector, and inlay keys are identical. The planner checks this by comparing area and centroid radius per piece, within a tolerance, and refuses to export if pieces that should match don't.
+2. **Material**: Baltic birch density varies about ±5–10% between sheets, and thickness by ±0.1–0.2 mm. Cut every piece of one layer from **the same parent sheet** where possible. The nester groups pieces that way.
+3. **Weigh and arrange**: weigh each piece (to 0.1 g) and type the weights into the planner. It searches for the slot assignment, pairing face and back pieces per sector, that minimises the imbalance vector `U = Σ mⱼ·rⱼ·e^{iθⱼ}`. It uses brute force for S ≤ 8 and a greedy search with swaps above that. The output is a placement map ("put F3 in slot 1 with B5").
+4. **Glue**: use a consistent amount per piece (weigh glue, or use a notched spreader). There is roughly 100 g/m² of wet PVA, so a 1220 mm disc can take 30–50 g of glue, and unevenness here is real.
+5. **Final static balance**: hang the finished disc on its bearing. Mark the low point, then add mass opposite it, or remove mass at the low point. The planner's calculator gives the correction mass for a chosen radius, `m = |U| / r`. Brass screws into blind holes at a pre-drilled symmetric "balance circle" on the back layer make this neat. Each disc is balanced on its own, because they spin independently.
+
+## 5. Stiffness and weight (sanity check)
+
+- Baltic birch is about 680–720 kg/m³. A 1220 mm disc at 35% fill is about 0.41 m² × 6 mm ≈ **1.7 kg**, plus glue. Two discs make about 3.5 kg on the axle, which is fine for a pair of 608 or 6000-series bearings.
+- **Out-of-plane stiffness** is the weak point at 4 ft. A 6 mm laminate with about 385 mm arms beyond the core may flutter or warp. Mitigations, in order: a rim (if the design allows it), a 3rd partial layer (a ring from r 170 to 320 on the wall side), 3 × 3 mm, then sealing both faces equally against moisture warp. 2 × 3 mm is the default; the planner warns when arm reach / thickness goes beyond a threshold, to be calibrated after the first build.
+- **Hub**: generate a **hub stack**, extra small layers around the axle that make a bearing pocket. For a 608 (22 mm outer diameter × 7 mm), use 2 × 3 mm rings with a 22.1 mm hole plus one retaining ring with a 19 mm hole. Use the existing bolt circle for a hub flange.
+
+## 6. Where it lives: designer vs a separate tool
+
+**Decision: a separate page in this repo (`designer/cutplan.html`), sharing the designer's scripts.**
+
+- It needs the design semantics (N, M, hub, rim), not the flat outline. Reading `.spinner.json` keeps one source of truth. A copy of the design JSON is embedded in the cut plan, so a plan always reproduces.
+- It loads `geometry.js` and `render.js` directly (no build step), so shape logic isn't duplicated. It adds its own modules.
+- It keeps the designer focused, and avoids clashes with the UI pass, design library and raster-editing work happening in other sessions. The designer gets one small change: an **"Open in cut planner"** button that hands the current design over through `localStorage` (or later, the design library).
+- It is deployed by the same GitHub Pages workflow (the `designer/` folder is already what gets served).
+
+A cut-planner "mode" inside the designer was rejected. It would double the UI surface of a page under active redesign, and the work (settings, sheets, weights) is a different job from drawing arms.
+
+## 7. Data model
+
+`.cutplan.json`:
+
+```jsonc
+{
+  "format": "wall-spinner-cutplan", "version": 1,
+  "design": { /* full embedded .spinner.json */ },
+  "material": {
+    "layerThickness": 3, "density": 700,            // kg/m³, for estimates
+    "kerf": 0.15, "fit": 0.05,                      // mm
+    "bed": { "w": 800, "h": 500, "margin": 8 },
+    "grainAxis": "x", "allowRotate": [0, 180]
+  },
+  "discs": { "front": true, "back": true, "mirrorBack": true },
+  "layers": [                                        // index 0 = viewer side
+    { "id": "face", "rings": [225], "sectors": 1, "sectorOffset": 0,
+      "joint": { "style": "dovetail", "size": 0.4, "minArmWidth": 18 } },
+    { "id": "back", "rings": [170], "sectors": 1, "sectorOffset": 0.5,
+      "joint": { "style": "butt" } }
+  ],
+  "pins": { "diameter": 3.0, "perPiece": 2, "band": "lap" },
+  "labels": { "engrave": true, "face": "glue" },
+  "hubStack": { "bearing": "608", "rings": 2, "retainer": true },
+  "balance": { "circleRadius": 300, "weights": { "F-face-1": 61.4 } }
+}
+```
+
+Derived (computed, not saved, except for the cache):
+
+```
+Piece   { id, disc, layer, kind: core|ring|key|hub|coupon, ring, sector,
+          loops (kerf-compensated, mm), engrave[], pins[], area, centroid,
+          mass, minRect {w,h,angle}, congruenceGroup }
+Sheet   { index, layer, placements: [{ pieceId, x, y, rot }], utilisation }
+```
+
+## 8. Pipeline
+
+1. **Load**: read `.spinner.json` and normalise it with `WS.normalizeDesign`.
+2. **Trace one sector at high resolution**: paint only the window covering one 360°/gcd(N, M) wedge plus a margin, at 0.05–0.1 mm. This needs a windowed variant of `R.traceCut` (a viewport parameter). Rotate copies to get the full outline, and cache it.
+3. **Vector booleans**: vendor a single-file polygon clipping library, consistent with the vendored `earcut.js`. The candidate is the Clipper JS port (Boost licence): integer coordinates at 1 µm, with union, intersection, difference and offset.
+4. **Build region masks per layer**: band × sector polygons. Find where each seam crosses material, giving intervals along the seam. Insert a joint profile at each crossing wider than `minArmWidth`, a knob on one side and a socket on the other, with `fit` applied.
+5. **Split**: piece = design ∩ region, then connected components. Classify and ID the pieces. Run the congruence check.
+6. **Add holes and marks**: pin holes in the lap bands, the balance circle, the axle, labels on the glue face.
+7. **Kerf offset** on cut loops only, never on engrave marks.
+8. **Fit check**: minimum bounding rectangle per piece against the bed. If a piece doesn't fit, suggest another ring seam or a higher S.
+9. **Nest**: one layer at a time, from the same parent sheet. Phase 1 uses a bounding-box shelf pack with 180° interlock pairs. Phase 3 uses a raster bottom-left fill (1 mm grid, rotation limited to the grain).
+10. **Export**: per sheet, SVG (red = cut, blue = engrave, black = alignment) and DXF (`CUT` / `ENGRAVE` layers). Also a printable **assembly guide** (exploded piece map, glue order, pin placement, balance worksheet) and a **test coupon**.
+
+## 9. Phased implementation
+
+| Phase | Scope | Done when |
+| --- | --- | --- |
+| **0. Prerequisites** (designer) | Windowed high-resolution `traceCut`. "Open in cut planner" handoff. Vendor the clipping library. | A 1220 mm design traces at ≤ 0.1 mm via one sector, and its area matches the full trace within 0.5% |
+| **1. MVP planner** | New page: load the design, set layers / ring radii / stagger / kerf, butt seams, pins, fit check, one piece per sheet SVG/DXF, piece list with mass estimates | The 2 × 3 mm, 900 mm test build can be cut and glued from its output |
+| **2. Decorative joints** | Dovetail, jigsaw, bow-tie inlay and zipper on the face layer. Fit setting, test coupon. Radial colour seam alignment hint. | The coupon cuts and press-fits at the chosen fit |
+| **3. Nesting and labels** | Grain-constrained nesting, same-sheet grouping, engrave labels, utilisation report | All pieces for a 1220 mm, 6-arm design nest without manual moves |
+| **4. Balance and assembly** | Weight entry, optimal arrangement, correction calculator, printable assembly guide and glue-up mat | The first big spinner reaches a static balance target (settles randomly, no preferred stop) after correction |
+| **5. Extras** | Sector seams for rim designs, multiple rings, 3-layer presets, hub/bearing stack generator, exploded 3D preview, stiffness warning | Rim designs at 4 ft split into congruent sectors with staggered seams |
+
+Suggested first real build: **900 mm, 2 × 3 mm, no rim, one ring seam**, before going to 4 ft.
+
+## 10. Open questions for you
+
+1. **Bed size**: please confirm 500 × 800 mm usable, and say whether your laser has a pass-through slot.
+2. **Joint style**: dovetail tab, bow-tie inlay (contrasting key), jigsaw knob or zipper? Bow-tie inlay looks best painted in a second colour.
+3. **Core seam radius**: is a visible ring at about r = 225 mm (about 450 mm across) OK as a design line? Or would you rather the seam sit just outside the hub, so the arms look continuous and the keys are the only feature?
+4. **Bearing**: a 608 skateboard bearing per disc, or something bigger (6001/6201, or a lazy-susan turntable for 4 ft)?
+5. **4 ft stiffness**: are you willing to add a 3rd partial stiffening layer on the wall side if a 2 × 3 mm test flutters?
