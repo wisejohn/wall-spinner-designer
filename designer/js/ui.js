@@ -472,6 +472,48 @@
     }
   }
 
+  // ---------- collapsible side-panel cards ----------
+  const CARDS_KEY = 'wall-spinner-designer:collapsed-cards';
+  let collapsed = {};
+  try { collapsed = JSON.parse(localStorage.getItem(CARDS_KEY)) || {}; } catch (e) { collapsed = {}; }
+
+  const cardKey = (card) => {
+    if (card.dataset.card) return card.dataset.card;
+    if (card.id) return card.id.replace(/-card$/, '');
+    const h = card.querySelector(':scope > h2');
+    return h ? h.firstChild.textContent.trim().toLowerCase().replace(/\W+/g, '-') : '';
+  };
+
+  function setCardOpen(card, open) {
+    const h = card.querySelector(':scope > h2');
+    card.classList.toggle('collapsed', !open);
+    if (h) h.setAttribute('aria-expanded', String(open));
+    const key = cardKey(card);
+    if (open) delete collapsed[key];
+    else collapsed[key] = true;
+    try { localStorage.setItem(CARDS_KEY, JSON.stringify(collapsed)); } catch (e) { /* storage full or blocked */ }
+  }
+
+  function initCards() {
+    $$('.panel > .card').forEach((card) => {
+      const h = card.querySelector(':scope > h2');
+      if (!h) return;
+      h.classList.add('card-toggle');
+      h.tabIndex = 0;
+      h.setAttribute('role', 'button');
+      h.setAttribute('aria-expanded', 'true');
+      if (collapsed[cardKey(card)]) { card.classList.add('collapsed'); h.setAttribute('aria-expanded', 'false'); }
+      const toggle = () => setCardOpen(card, card.classList.contains('collapsed'));
+      h.addEventListener('click', toggle);
+      h.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggle(); }
+      });
+    });
+    // keep cards scrolled into view clear of the sticky preview
+    const panel = $('.panel'), sticky = $('#preview-card');
+    new ResizeObserver(() => { panel.style.scrollPaddingTop = sticky.offsetHeight + 20 + 'px'; }).observe(sticky);
+  }
+
   // ---------- boot ----------
   function boot() {
     S.design = WS.load();
@@ -485,6 +527,7 @@
 
     bindInputs();
     initPresets();
+    initCards();
 
     $$('[data-tool]').forEach((b) => b.addEventListener('click', () => Editor.setTool(b.dataset.tool)));
     $$('[data-action]').forEach((b) => b.addEventListener('click', () => action(b.dataset.action)));
@@ -501,7 +544,7 @@
       Reference.loadFile(f)
         .then(() => { toast('Trace image loaded — use Centre / Outer edge / Arm to 12 to line it up'); scrollRefCard(); })
         .catch((err) => toast(err.message, true));
-    const scrollRefCard = () => $('#ref-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const scrollRefCard = () => { setCardOpen($('#ref-card'), true); $('#ref-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
     $('#image-input').addEventListener('change', (e) => {
       const f = e.target.files[0];
       e.target.value = '';

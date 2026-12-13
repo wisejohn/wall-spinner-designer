@@ -144,6 +144,20 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .card h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
 .card h2 .hint { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11px; }
+/* collapsible cards: ui.js turns each h2 into a toggle */
+.card > h2.card-toggle { cursor: pointer; user-select: none; justify-content: flex-start; gap: 6px; border-radius: 4px; }
+.card > h2.card-toggle::before { content: ""; flex: none; align-self: center; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; }
+.card > h2.card-toggle .hint { margin-left: auto; }
+.card > h2.card-toggle:hover { color: var(--text); }
+.card > h2.card-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card.collapsed > h2.card-toggle::before { transform: translateX(-1px) rotate(-45deg); }
+.card.collapsed > :not(h2) { display: none !important; }
+
+/* the preview stays in view while the other cards scroll under it */
+.preview-card { position: sticky; top: 0; z-index: 2; flex: none; box-shadow: 0 0 0 10px var(--panel), 0 10px 14px -6px rgba(0, 0, 0, 0.55); }
+.preview-card .preview-box { width: min(100%, 34vh); align-self: center; }
+.panel > .card { flex: none; }
+
 .preview-box { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
 .preview-box canvas { position: absolute; inset: 0; }
 .vel-graph { width: 100%; height: 44px; background: #11161c; border-radius: 6px; border: 1px solid var(--border); }
@@ -207,6 +221,18 @@ kbd { background: #11161c; border: 1px solid var(--border); border-bottom-width:
 
 .toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: #26303a; border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px; z-index: 50; box-shadow: 0 6px 20px rgba(0,0,0,0.4); }
 .toast.err { border-color: var(--danger); }
+
+/* ---------- narrow screens: editor on top, settings below ---------- */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px; }
+  .name-input { width: auto; flex: 1; min-width: 120px; }
+  .top-actions { margin-left: 0; flex-wrap: wrap; }
+  .app { display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: minmax(0, 55fr) minmax(0, 45fr); }
+  .toolbar { overflow-y: auto; }
+  .panel { grid-column: 1 / -1; width: auto; border-left: none; border-top: 1px solid var(--border); }
+  .preview-card .preview-box { width: min(100%, 16vh); }
+  .ex-grid { grid-template-columns: 1fr; }
+}
 
 /* ---------- print ---------- */
 #print-root { display: none; }
