@@ -127,7 +127,7 @@
 
   function scaleShapes(k) {
     for (const s of S.design.shapes) {
-      for (const n of s.nodes) {
+      for (const n of G.allNodes(s)) {
         n.x *= k; n.y *= k;
         if (n.hi) { n.hi.x *= k; n.hi.y *= k; }
         if (n.ho) { n.ho.x *= k; n.ho.y *= k; }
@@ -230,7 +230,7 @@
     if (!s) return;
     const rot = (deg) => {
       const a = (deg * Math.PI) / 180;
-      s.nodes.forEach((n) => {
+      G.allNodes(s).forEach((n) => {
         const p = G.rotate(n, a);
         n.x = p.x; n.y = p.y;
         if (n.hi) n.hi = G.rotate(n.hi, a);
@@ -240,7 +240,7 @@
     switch (act) {
       case 'rotl': rot(-5); break;
       case 'rotr': rot(5); break;
-      case 'flip': Object.assign(s, { nodes: G.mirrorShape(s).nodes }); break;
+      case 'flip': { const m = G.mirrorShape(s); s.nodes = m.nodes; if (s.holes) s.holes = m.holes; break; }
       case 'smooth': G.autoHandles(s.nodes, s.closed || s.type === 'outline'); break;
       case 'sharp': s.nodes.forEach((n) => { n.hi = n.ho = null; n.smooth = false; }); break;
       case 'convert': {
@@ -258,7 +258,7 @@
       case 'dup': {
         const c = G.cloneShape(s);
         c.id = WS.newId();
-        c.nodes.forEach((n) => { n.x += 5; n.y += 5; });
+        G.allNodes(c).forEach((n) => { n.x += 5; n.y += 5; });
         S.design.shapes.push(c);
         WS.select(c.id, -1);
         break;
@@ -408,6 +408,7 @@
       return;
     }
     if ($('#export-dialog').open) return;
+    if (window.Paint && Paint.onKey(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (ctrl && k === 'z') { e.preventDefault(); e.shiftKey ? WS.redo() : WS.undo(); return; }
@@ -442,7 +443,7 @@
         const st = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0;
         const dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
-        const targets = S.sel.node >= 0 ? [s.nodes[S.sel.node]] : s.nodes;
+        const targets = S.sel.node >= 0 ? [s.nodes[S.sel.node]] : G.allNodes(s);
         targets.forEach((n) => { n.x += dx; n.y += dy; });
         WS.changed(true);
         break;
@@ -534,6 +535,7 @@
     WS.on('tool', updateToolUI);
     WS.on('cursor', updateCursor);
     WS.on('cutinfo', updatePieces);
+    WS.on('toast', (msg) => toast(msg));
     WS.on('reference', refreshBindings);
     Reference.init();
 

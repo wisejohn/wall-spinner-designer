@@ -221,3 +221,31 @@ kbd { background: #11161c; border: 1px solid var(--border); border-bottom-width:
   .pt-scale span { display: inline-block; height: 2.5mm; border: 0.3mm solid #000; border-top: none; }
 }
 #editor[data-tool^="ref-"] { cursor: crosshair; }
+
+/* ---------- paint mode ---------- */
+#editor[data-tool="paint"] { cursor: crosshair; }
+.paint-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  background: rgba(23, 29, 36, 0.94);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.paint-bar[hidden] { display: none; }
+.paint-bar button { padding: 4px 10px; }
+.paint-bar .seg button { padding: 4px 12px; }
+.paint-bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.paint-bar .pb-field input[type="range"] { width: 90px; }
+.paint-bar output { min-width: 46px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.paint-bar .sep { height: 20px; margin: 0 2px; }

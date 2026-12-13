@@ -57,16 +57,22 @@
     const d = design.disc;
     const N = R.spokes(design);
     const rad = d.diameter / 2;
+    const ras = R.raster;
     ctx.save();
     ctx.fillStyle = color;
     for (let k = 0; k < N; k++) {
       ctx.save();
       ctx.rotate((k * TAU) / N);
       ctx.globalAlpha = opts.ghostOthers && k > 0 ? 0.28 : 1;
-      for (const it of c.items) {
-        if (it.cut) continue;
-        ctx.fill(it.path);
-        if (it.mpath) ctx.fill(it.mpath);
+      if (ras) {
+        // paint mode: the arm is a bitmap mask in arm space (recoloured below)
+        ctx.drawImage(ras.canvas, ras.x0, ras.y0, ras.canvas.width * ras.px, ras.canvas.height * ras.px);
+      } else {
+        for (const it of c.items) {
+          if (it.cut) continue;
+          ctx.fill(it.path);
+          if (it.mpath) ctx.fill(it.mpath);
+        }
       }
       ctx.restore();
     }
@@ -87,6 +93,13 @@
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, TAU);
       ctx.fill();
+    }
+    if (ras) {
+      // give the painted mask the disc colour, keeping its alpha
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = color;
+      const big = Math.max(rad, ras.E) * 4;
+      ctx.fillRect(-big, -big, 2 * big, 2 * big);
     }
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = '#000';
@@ -136,6 +149,7 @@
         for (const h of [n.hi, n.ho]) if (h) m = Math.max(m, Math.hypot(n.x + h.x, n.y + h.y) + hw);
       }
     }
+    if (R.raster) m = Math.max(m, R.raster.reach);
     if (d.clipToDisc) m = Math.min(m, d.diameter / 2);
     return m;
   };
@@ -157,6 +171,30 @@
     const data = ctx.getImageData(0, 0, W, H).data;
     cv.width = cv.height = 1; // free memory
 
+    const loops = R.marchLoops(data, W, H, -W / 2 * px, -H / 2 * px, px);
+    // simplify
+    const eps = px * 0.3;
+    const simplified = loops
+      .map((loop) => G.simplifyClosed(loop, eps))
+      .filter((l) => l.length >= 3);
+    const info = R.classifyLoops(simplified);
+    const area = info.reduce((s, l) => s + (l.outer ? 1 : -1) * Math.abs(l.area), 0);
+    const outerCount = info.filter((l) => l.outer).length;
+    return {
+      loops: info,
+      pieces: outerCount,
+      holes: info.length - outerCount,
+      cutLength: info.reduce((s, l) => s + l.length, 0),
+      area,
+      res: px,
+    };
+  };
+
+  // Marching squares over the alpha channel of RGBA `data` (W x H). Sub-pixel interpolated
+  // on the anti-aliased edge. Returns closed loops in mm: sample (i, j) maps to
+  // (x0 + (i + 0.5) * px, y0 + (j + 0.5) * px). Shapes touching the border give open chains,
+  // so callers should leave the border empty.
+  R.marchLoops = (data, W, H, x0, y0, px) => {
     const thr = 127.5;
     const a = (i, j) => data[(j * W + i) * 4 + 3];
     const pts = new Map(); // edgeKey -> {x,y} (sample space)
@@ -216,7 +254,7 @@
     // link into loops
     const visited = new Set();
     const loops = [];
-    const toMM = (p) => ({ x: (p.x + 0.5 - W / 2) * px, y: (p.y + 0.5 - H / 2) * px });
+    const toMM = (p) => ({ x: x0 + (p.x + 0.5) * px, y: y0 + (p.y + 0.5) * px });
     for (const start of next.keys()) {
       if (visited.has(start)) continue;
       const loop = [];
@@ -229,14 +267,13 @@
       }
       if (loop.length >= 3) loops.push(loop);
     }
+    return loops;
+  };
 
-    // simplify
-    const eps = px * 0.3;
-    const simplified = loops
-      .map((loop) => G.simplifyClosed(loop, eps))
-      .filter((l) => l.length >= 3);
-
-    const info = simplified.map((p) => ({ pts: p, area: G.polyArea(p), length: G.polyLength(p) }));
+  // [{pts}] -> [{pts, area, length, outer, parent}] sorted by size; holes get their
+  // smallest enclosing outer loop as parent.
+  R.classifyLoops = (loops) => {
+    const info = loops.map((p) => ({ pts: p, area: G.polyArea(p), length: G.polyLength(p) }));
     info.sort((x, y) => Math.abs(y.area) - Math.abs(x.area));
     const outerSign = info.length ? Math.sign(info[0].area) : 1;
     info.forEach((l) => (l.outer = Math.sign(l.area) === outerSign));
@@ -251,15 +288,7 @@
       }
       l.parent = best;
     }
-    const area = info.reduce((s, l) => s + (l.outer ? 1 : -1) * Math.abs(l.area), 0);
-    return {
-      loops: info,
-      pieces: outers.length,
-      holes: info.length - outers.length,
-      cutLength: info.reduce((s, l) => s + l.length, 0),
-      area,
-      res: px,
-    };
+    return info;
   };
 
   R.loopsPathData = (loops, dx = 0, dy = 0, flipY = false) =>

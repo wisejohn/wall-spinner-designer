@@ -185,6 +185,7 @@
         ctx.setLineDash([]);
         continue;
       }
+      if (R.raster) continue; // paint mode: the arm is a bitmap
       ctx.lineWidth = (selected ? 2 : 1) / z;
       ctx.strokeStyle = selected ? '#1f7ae0' : 'rgba(31,122,224,0.55)';
       ctx.stroke(it.path);
@@ -197,6 +198,7 @@
 
     drawSelection();
     drawDraft();
+    if (window.Paint && Paint.active) Paint.drawOverlay(ctx, { cursor, toScreen, zoom: z, dpr });
   }
 
   function drawSelection() {
@@ -367,6 +369,7 @@
 
   // ---------- tools ----------
   E.setTool = (t) => {
+    if (window.Paint && Paint.active && t !== 'paint' && t !== 'pan') return; // finish or cancel painting first
     if (draft && draft.kind === 'pen' && t !== 'pen') finishPen(false);
     S.tool = t;
     canvas.dataset.tool = t;
@@ -438,6 +441,13 @@
     }
     if (e.button !== 0) return;
 
+    if (window.Paint && Paint.active) {
+      Paint.down(w, e);
+      drag = { kind: 'paint' };
+      E.draw();
+      return;
+    }
+
     if (S.tool.startsWith('ref-')) {
       if (S.ref) {
         if (S.tool === 'ref-centre') Reference.pickCentre(w);
@@ -492,12 +502,16 @@
     cursor = w;
     WS.emit('cursor', w);
     if (!drag) {
-      if (draft && draft.kind === 'pen') E.draw();
+      if ((draft && draft.kind === 'pen') || (window.Paint && Paint.active)) E.draw();
       updateHoverCursor(w);
       return;
     }
     const s = WS.selectedShape();
     switch (drag.kind) {
+      case 'paint':
+        Paint.move(w, e);
+        E.draw();
+        break;
       case 'pan':
         S.view.panX = drag.panX + (sx - drag.sx);
         S.view.panY = drag.panY + (sy - drag.sy);
@@ -562,7 +576,8 @@
         let dx = w.x - drag.start.x, dy = w.y - drag.start.y;
         if (S.view.snap) { const g = S.view.gridSize; dx = Math.round(dx / g) * g; dy = Math.round(dy / g) * g; }
         if (!drag.moved && Math.hypot(dx, dy) * S.view.zoom < 3) break;
-        s.nodes.forEach((n, i) => { n.x = drag.orig.nodes[i].x + dx; n.y = drag.orig.nodes[i].y + dy; });
+        const orig = G.allNodes(drag.orig);
+        G.allNodes(s).forEach((n, i) => { n.x = orig[i].x + dx; n.y = orig[i].y + dy; });
         drag.moved = true;
         WS.changed(false);
         break;
@@ -574,7 +589,8 @@
     if (!drag) return;
     const d = drag;
     drag = null;
-    if (d.kind === 'freehand') finishFreehand();
+    if (d.kind === 'paint') Paint.up();
+    else if (d.kind === 'freehand') finishFreehand();
     else if (d.moved) WS.changed(true);
     E.draw();
   }
@@ -591,7 +607,7 @@
     const rect = canvas.getBoundingClientRect();
     const w = toWorld(e.clientX - rect.left, e.clientY - rect.top);
     if (S.tool === 'pen') { finishPen(false); return; }
-    if (S.tool !== 'select') return;
+    if (S.tool !== 'select' || (window.Paint && Paint.active)) return;
     const s = WS.selectedShape();
     if (!s) return;
     const h = hitHandles(s, w);
@@ -648,7 +664,7 @@
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
-    canvas.addEventListener('pointerleave', () => { cursor = null; WS.emit('cursor', null); });
+    canvas.addEventListener('pointerleave', () => { cursor = null; WS.emit('cursor', null); E.draw(); });
     canvas.addEventListener('dblclick', onDblClick);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {

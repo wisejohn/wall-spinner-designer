@@ -262,23 +262,32 @@
     out.name = typeof d.name === 'string' ? d.name : out.name;
     Object.assign(out.disc, d.disc || {});
     Object.assign(out.colors, d.colors || {});
+    const normNodes = (list) => list.map((n) => ({
+      x: +n.x || 0, y: +n.y || 0,
+      hi: n.hi ? { x: +n.hi.x || 0, y: +n.hi.y || 0 } : null,
+      ho: n.ho ? { x: +n.ho.x || 0, y: +n.ho.y || 0 } : null,
+      smooth: !!n.smooth,
+      w: n.w == null ? 10 : +n.w,
+    }));
     out.shapes = d.shapes
       .filter((s) => s && Array.isArray(s.nodes) && s.nodes.length >= 2)
-      .map((s) => ({
-        id: s.id || newId(),
-        type: s.type === 'stroke' ? 'stroke' : 'outline',
-        closed: s.type === 'stroke' ? !!s.closed : true,
-        cap: s.cap || 'round',
-        mirror: !!s.mirror,
-        cut: !!s.cut,
-        nodes: s.nodes.map((n) => ({
-          x: +n.x || 0, y: +n.y || 0,
-          hi: n.hi ? { x: +n.hi.x || 0, y: +n.hi.y || 0 } : null,
-          ho: n.ho ? { x: +n.ho.x || 0, y: +n.ho.y || 0 } : null,
-          smooth: !!n.smooth,
-          w: n.w == null ? 10 : +n.w,
-        })),
-      }));
+      .map((s) => {
+        const shape = {
+          id: s.id || newId(),
+          type: s.type === 'stroke' ? 'stroke' : 'outline',
+          closed: s.type === 'stroke' ? !!s.closed : true,
+          cap: s.cap || 'round',
+          mirror: !!s.mirror,
+          cut: !!s.cut,
+          nodes: normNodes(s.nodes),
+        };
+        // outline shapes may carry holes (from paint mode)
+        if (shape.type === 'outline' && Array.isArray(s.holes)) {
+          const holes = s.holes.filter((h) => Array.isArray(h) && h.length >= 3).map(normNodes);
+          if (holes.length) shape.holes = holes;
+        }
+        return shape;
+      });
     return out;
   }
 
