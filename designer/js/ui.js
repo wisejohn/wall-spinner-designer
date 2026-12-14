@@ -353,6 +353,11 @@
       case 'undo': WS.undo(); break;
       case 'redo': WS.redo(); break;
       case 'export': openExport(); break;
+      case 'cutplan':
+        if (window.Paint && Paint.active) { toast('Finish painting first: press Done or Cancel'); return; }
+        try { localStorage.setItem('wall-spinner-designer:cutplan-design', JSON.stringify(S.design)); } catch (e) { /* the planner falls back to the autosave */ }
+        window.open('cutplan.html', 'wall-spinner-cutplan');
+        break;
       case 'zoom-in': Editor.zoomBy(1.25); break;
       case 'zoom-out': Editor.zoomBy(0.8); break;
       case 'fit': Editor.fit(); break;

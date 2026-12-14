@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cut Planner · Wall Spinner Designer</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/cutplan.css" />
+</head>
+<body class="cp">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" stroke-dasharray="2 2"/><path d="M12 3v4.5M12 16.5V21M3 12h4.5M16.5 12H21"/></g></svg>
+      <span>Cut Planner</span>
+    </div>
+    <span id="cp-design-name" class="cp-design"></span>
+    <div class="top-actions">
+      <a class="btn" href="index.html" title="Back to the designer">← Designer</a>
+      <select id="cp-source" title="Pick a design: the one in the designer, or one from your library"></select>
+      <button data-cp="open" title="Open a .spinner.json design file">Open design…</button>
+      <span class="sep"></span>
+      <button data-cp="save-plan" title="Save these settings with the design as a .cutplan.json file">Save plan</button>
+      <button data-cp="load-plan" title="Open a .cutplan.json file">Load plan…</button>
+      <span class="sep"></span>
+      <button data-cp="export-all" class="primary" title="Download every sheet as SVG">All sheets (SVG)</button>
+    </div>
+  </header>
+
+  <div class="cp-app">
+    <aside class="panel cp-panel">
+      <section class="card">
+        <h2>Material <span class="hint">millimetres</span></h2>
+        <label class="field"><span>Layer thickness</span><input type="number" class="num" min="0.5" step="0.5" data-set="material.layerThickness"><span class="muted">mm</span></label>
+        <label class="field"><span>Kerf</span><input type="number" class="num" min="0" step="0.01" data-set="material.kerf"><span class="muted">mm</span></label>
+        <label class="field" title="Density of the ply, for weight estimates"><span>Density</span><input type="number" class="num" min="100" step="10" data-set="material.density"><span class="muted">kg/m³</span></label>
+        <label class="field" title="Cuttable area of one panel"><span>Bed W × H</span><span class="row gap"><input type="number" class="num" min="50" step="1" data-set="material.bed.w"><input type="number" class="num" min="50" step="1" data-set="material.bed.h"></span><span></span></label>
+        <label class="field" title="Keep this far from the panel edge"><span>Margin</span><input type="number" class="num" min="0" step="1" data-set="material.bed.margin"><span class="muted">mm</span></label>
+        <label class="field" title="Space between pieces on a sheet"><span>Gap</span><input type="number" class="num" min="0" step="0.5" data-set="material.gap"><span class="muted">mm</span></label>
+      </section>
+
+      <section class="card">
+        <h2>Layers <span class="hint">viewer side first</span></h2>
+        <p class="muted">Ring seams, as radii in mm. Separate several with commas. Stagger the layers so no seam lines up with another: the overlap is the glued lap joint.</p>
+        <label class="field"><span>Face seams</span><input type="text" class="cp-rings" data-rings="0" spellcheck="false"><span class="muted" data-ring-dia="0"></span></label>
+        <label class="field"><span>Back seams</span><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="muted" data-ring-dia="1"></span></label>
+        <label class="check-line" title="Engrave piece IDs on the back layer. It is cut with its glue side up, so they won't show."><input type="checkbox" data-set="labels.back"> Engrave labels on the back layer</label>
+      </section>
+
+      <section class="card">
+        <h2>Alignment pins</h2>
+        <label class="check-line"><input type="checkbox" data-set="pins.enabled"> Pin holes through both layers</label>
+        <label class="field"><span>Pin Ø</span><input type="number" class="num" min="1" step="0.1" data-set="pins.diameter"><span class="muted">mm</span></label>
+        <p class="muted">Pins sit in the lap band between the seams and just past the outer seam, wherever an arm is wide enough. Bamboo skewers or 3 mm rod hold the layers in register while the glue sets.</p>
+      </section>
+
+      <section class="card">
+        <h2>Discs</h2>
+        <label class="field"><span>Discs</span><select data-set="discs.count"><option value="1">1</option><option value="2">2 (front + back)</option></select></label>
+        <label class="check-line" title="The back disc is the front disc flipped. Cutting it mirrored keeps the laser's top face towards the viewer on both discs."><input type="checkbox" data-set="discs.mirrorBack"> Cut the back disc mirrored</label>
+      </section>
+    </aside>
+
+    <main class="cp-main">
+      <section class="cp-view card">
+        <h2>Split <span class="hint" id="cp-status"></span></h2>
+        <div class="seg cp-layer-seg" id="cp-layer-seg"></div>
+        <div class="cp-canvas-wrap"><canvas id="cp-canvas"></canvas></div>
+        <div id="cp-warnings" class="cp-warnings"></div>
+      </section>
+
+      <section class="card">
+        <h2>Pieces <span class="hint" id="cp-totals"></span></h2>
+        <div class="cp-table-wrap"><table class="cp-table" id="cp-pieces"></table></div>
+      </section>
+
+      <section class="card">
+        <h2>Sheets <span class="hint" id="cp-sheet-totals"></span></h2>
+        <div class="cp-sheets" id="cp-sheets"></div>
+      </section>
+    </main>
+  </div>
+
+  <input type="file" id="cp-file" accept=".json,application/json" hidden />
+  <input type="file" id="cp-plan-file" accept=".json,application/json" hidden />
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/cutplan-engine.js"></script>
+  <script src="js/cutplan-app.js"></script>
+</body>
+</html>

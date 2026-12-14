@@ -1,0 +1,364 @@
+/* Cut planner page: pick a design, set layers / seams / material, see the split, the piece list
+ * and the nested sheets, and download SVG / DXF per sheet. */
+(function () {
+  const CP = window.CutPlan;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const SETTINGS_KEY = 'wall-spinner-designer:cutplan-settings';
+  const HANDOFF_KEY = 'wall-spinner-designer:cutplan-design';
+  const AUTOSAVE_KEY = 'wall-spinner-designer:autosave';
+  const LIBRARY_KEY = 'wall-spinner-designer:library';
+  const TAU = Math.PI * 2;
+
+  let plan = CP.defaults();
+  let design = null;
+  let result = null, nested = null, instances = [];
+  let viewLayer = 0;
+  let timer = null;
+
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+  const setPath = (o, p, v) => { const ks = p.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+  const slug = (s) => (s || 'spinner').trim().replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'spinner';
+  const fmt = (v, d = 0) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  function toast(msg, isErr) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isErr ? ' err' : '');
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (t.hidden = true), 3200);
+  }
+
+  function download(data, filename, type) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  // ---------- settings ----------
+  function loadSettings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+      if (raw) plan = mergePlan(raw);
+    } catch (e) { /* defaults */ }
+  }
+  function mergePlan(raw) {
+    const d = CP.defaults();
+    const out = Object.assign(d, raw);
+    out.material = Object.assign(CP.defaults().material, raw.material || {});
+    out.material.bed = Object.assign(CP.defaults().material.bed, (raw.material || {}).bed || {});
+    out.discs = Object.assign(CP.defaults().discs, raw.discs || {});
+    out.pins = Object.assign(CP.defaults().pins, raw.pins || {});
+    out.labels = Object.assign(CP.defaults().labels, raw.labels || {});
+    if (!Array.isArray(raw.layers) || raw.layers.length < 2) out.layers = CP.defaults().layers;
+    return out;
+  }
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(plan)); } catch (e) { /* ignore */ }
+  }
+
+  function writeInputs() {
+    $$('[data-set]').forEach((el) => {
+      const v = getPath(plan, el.dataset.set);
+      if (el.type === 'checkbox') el.checked = !!v;
+      else if (document.activeElement !== el) el.value = v;
+    });
+    $$('[data-rings]').forEach((el) => {
+      const li = +el.dataset.rings;
+      if (document.activeElement !== el) el.value = plan.layers[li].rings.join(', ');
+      $(`[data-ring-dia="${li}"]`).textContent = plan.layers[li].rings.length ? 'Ø ' + plan.layers[li].rings.map((r) => fmt(2 * r)).join(', ') : '';
+    });
+  }
+
+  function bindInputs() {
+    $$('[data-set]').forEach((el) => {
+      el.addEventListener('change', () => {
+        let v = el.type === 'checkbox' ? el.checked : el.type === 'number' || el.tagName === 'SELECT' ? parseFloat(el.value) : el.value;
+        if (typeof v === 'number' && !isFinite(v)) { writeInputs(); return; }
+        setPath(plan, el.dataset.set, v);
+        changed();
+      });
+    });
+    $$('[data-rings]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const rings = el.value.split(/[,;\s]+/).map(parseFloat).filter((r) => r > 0).sort((a, b) => a - b);
+        plan.layers[+el.dataset.rings].rings = rings;
+        changed();
+      });
+    });
+  }
+
+  function changed() {
+    saveSettings();
+    writeInputs();
+    schedule();
+  }
+
+  // ---------- design sources ----------
+  function readJSON(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+  }
+  function libraryEntries() {
+    const lib = readJSON(LIBRARY_KEY);
+    return lib && Array.isArray(lib.entries) ? lib.entries.filter((e) => e && e.design) : [];
+  }
+
+  function fillSources(selected) {
+    const sel = $('#cp-source');
+    const lib = libraryEntries();
+    sel.innerHTML = `<option value="editor">Design in the designer</option>` +
+      (lib.length ? `<optgroup label="Library">${lib.map((e) => `<option value="lib:${CP.esc(e.id)}">${CP.esc(e.name)}</option>`).join('')}</optgroup>` : '') +
+      (selected === 'file' ? '<option value="file">Opened file</option>' : '');
+    sel.value = selected || 'editor';
+  }
+
+  function useSource(src) {
+    let raw = null;
+    if (src === 'editor') raw = readJSON(HANDOFF_KEY) || readJSON(AUTOSAVE_KEY);
+    else if (src.startsWith('lib:')) {
+      const e = libraryEntries().find((x) => 'lib:' + x.id === src);
+      raw = e && Object.assign({}, e.design, { name: e.name });
+    }
+    if (!raw) { toast('No design found there. Open a design file instead.', true); return; }
+    setDesign(raw, src);
+  }
+
+  function setDesign(raw, src) {
+    try {
+      design = WS.normalizeDesign(raw);
+    } catch (e) {
+      toast('Not a spinner design: ' + e.message, true);
+      return;
+    }
+    fillSources(src);
+    const d = design.disc;
+    $('#cp-design-name').innerHTML = `<b>${CP.esc(design.name)}</b> · Ø ${fmt(d.diameter)} mm (${fmt(d.diameter / 25.4, 1)} in) · ${R.spokes(design)} arms`;
+    schedule(true);
+  }
+
+  // ---------- compute ----------
+  function schedule(now) {
+    clearTimeout(timer);
+    if (!design) return;
+    $('#cp-status').textContent = 'Working…';
+    timer = setTimeout(compute, now ? 30 : 350);
+  }
+
+  function compute() {
+    if (!design) return;
+    const t0 = performance.now();
+    try {
+      plan.designName = design.name;
+      result = CP.split(design, plan);
+      instances = CP.instances(result, plan);
+      nested = CP.nest(instances, plan);
+    } catch (e) {
+      console.error(e);
+      $('#cp-status').textContent = 'Failed: ' + e.message;
+      return;
+    }
+    $('#cp-status').textContent = `${result.sym}-fold symmetric · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+    renderAll();
+  }
+
+  // ---------- rendering ----------
+  const classColor = (i, a = 1) => `hsla(${(i * 67 + 25) % 360}, 62%, 58%, ${a})`;
+
+  function renderAll() {
+    renderLayerSeg();
+    drawSplit();
+    renderWarnings();
+    renderPieces();
+    renderSheets();
+  }
+
+  function renderLayerSeg() {
+    const seg = $('#cp-layer-seg');
+    seg.innerHTML = plan.layers.map((l, i) => `<button type="button" data-layer="${i}" class="${i === viewLayer ? 'active' : ''}">${CP.esc(l.name)} layer</button>`).join('') +
+      `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Both layers' seams over the design">Seams</button>`;
+    $$('button', seg).forEach((b) => b.addEventListener('click', () => { viewLayer = +b.dataset.layer; renderLayerSeg(); drawSplit(); }));
+  }
+
+  function drawSplit() {
+    const cv = $('#cp-canvas');
+    const wrap = cv.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const W = wrap.clientWidth, H = wrap.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = design ? design.colors.wall : '#ddd';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    if (!result) return;
+    const z = (Math.min(W, H) * 0.47) / result.ext;
+    const set = () => ctx.setTransform(dpr * z, 0, 0, dpr * z, (dpr * W) / 2, (dpr * H) / 2);
+    set();
+    const clsIdx = new Map(result.classes.map((c, i) => [c, i]));
+    const path = (loops) => {
+      const p = new Path2D();
+      for (const l of loops) {
+        l.pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)));
+        p.closePath();
+      }
+      return p;
+    };
+    if (viewLayer >= 0) {
+      for (const c of result.classes.filter((k) => k.layerIndex === viewLayer)) {
+        const base = path(c.loops);
+        c.angles.forEach((a, k) => {
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillStyle = classColor(clsIdx.get(c), k === 0 ? 0.95 : 0.75);
+          ctx.fill(base, 'evenodd');
+          ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+          ctx.lineWidth = 0.8 / z;
+          ctx.stroke(base);
+          ctx.restore();
+        });
+      }
+    } else {
+      // the design in its own colour, both layers' seams on top
+      const all = result.classes.filter((k) => k.layerIndex === 0);
+      ctx.fillStyle = design.colors.front;
+      for (const c of all) {
+        const base = path(c.raw);
+        c.angles.forEach((a) => { ctx.save(); ctx.rotate(a); ctx.fill(base, 'evenodd'); ctx.restore(); });
+      }
+      plan.layers.forEach((l, li) => {
+        ctx.strokeStyle = li === 0 ? '#e0242b' : '#1f7ae0';
+        ctx.lineWidth = 2 / z;
+        ctx.setLineDash(li === 0 ? [] : [6 / z, 4 / z]);
+        for (const r of l.rings) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke(); }
+      });
+      ctx.setLineDash([]);
+    }
+    // pins
+    ctx.fillStyle = '#111';
+    for (const p of result.pins) { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(plan.pins.diameter / 2, 2.5 / z), 0, TAU); ctx.fill(); }
+    // labels
+    if (viewLayer >= 0) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const c of result.classes.filter((k) => k.layerIndex === viewLayer)) {
+        c.angles.forEach((a, k) => {
+          const p = G.rotate(c.label, a);
+          const sx = W / 2 + p.x * z, sy = H / 2 + p.y * z;
+          const txt = c.id + (c.count > 1 ? '-' + (k + 1) : '');
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.strokeText(txt, sx, sy);
+          ctx.fillStyle = c.fits ? '#111' : '#c81e1e'; ctx.fillText(txt, sx, sy);
+        });
+      }
+    }
+  }
+
+  function renderWarnings() {
+    const w = result.warnings.slice();
+    if (nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
+    $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') ||
+      '<div class="cp-ok">✓ Every piece fits the bed.</div>';
+  }
+
+  function renderPieces() {
+    const discs = plan.discs.count;
+    const rows = result.classes.map((c, i) => `
+      <tr class="${c.fits ? '' : 'bad'}">
+        <td><span class="swatch" style="background:${classColor(i)}"></span>${CP.esc(c.id)}</td>
+        <td>${CP.esc(c.name)}</td>
+        <td class="n">${c.count} × ${discs}</td>
+        <td class="n">${fmt(c.fit.w)} × ${fmt(c.fit.h)}</td>
+        <td class="n">${c.fits ? '✓' : '✗'}</td>
+        <td class="n">${c.pins.length}</td>
+        <td class="n">${fmt(c.area / 100)}</td>
+        <td class="n">${fmt(c.mass, 1)}</td>
+      </tr>`).join('');
+    $('#cp-pieces').innerHTML = `<thead><tr><th>ID</th><th>Piece</th><th class="n">Qty</th><th class="n">Size mm</th><th class="n">Fits</th><th class="n">Pins</th><th class="n">cm²</th><th class="n">g each</th></tr></thead><tbody>${rows}</tbody>`;
+    const perDisc = result.classes.reduce((s, c) => s + c.mass * c.count, 0);
+    const pieces = result.classes.reduce((s, c) => s + c.count, 0);
+    $('#cp-totals').textContent = `${pieces} per disc · ${pieces * discs} in all · about ${fmt(perDisc / 1000, 2)} kg per disc before glue`;
+  }
+
+  function renderSheets() {
+    const el = $('#cp-sheets');
+    const sheets = nested.sheets;
+    $('#cp-sheet-totals').textContent = `${sheets.length} panel(s) of ${plan.material.bed.w} × ${plan.material.bed.h} mm`;
+    el.innerHTML = sheets.map((sh) => {
+      const svg = CP.sheetSVG(sh, plan).replace(/^<\?xml[^>]*>\s*/, '').replace(/<!--[\s\S]*?-->\s*/, '')
+        .replace('<svg ', '<svg class="cp-sheet-svg" ');
+      return `<figure class="cp-sheet">
+        <figcaption><b>Sheet ${sh.index}</b> · ${CP.esc(sh.layer.name)} layer · ${sh.items.length} piece(s) · ${Math.round(sh.utilisation * 100)}% used</figcaption>
+        ${svg}
+        <div class="row gap"><button type="button" data-sheet-svg="${sh.index}" class="grow">SVG</button><button type="button" data-sheet-dxf="${sh.index}" class="grow">DXF</button></div>
+      </figure>`;
+    }).join('') || '<div class="muted">No sheets.</div>';
+    $$('[data-sheet-svg]', el).forEach((b) => b.addEventListener('click', () => exportSheet(+b.dataset.sheetSvg, 'svg')));
+    $$('[data-sheet-dxf]', el).forEach((b) => b.addEventListener('click', () => exportSheet(+b.dataset.sheetDxf, 'dxf')));
+  }
+
+  const sheetName = (sh, ext) => `${slug(design.name)}-sheet${String(sh.index).padStart(2, '0')}-${slug(sh.layer.name)}.${ext}`;
+
+  function exportSheet(i, kind) {
+    const sh = nested.sheets.find((s) => s.index === i);
+    if (!sh) return;
+    if (kind === 'svg') download(CP.sheetSVG(sh, plan), sheetName(sh, 'svg'), 'image/svg+xml');
+    else download(CP.sheetDXF(sh, plan), sheetName(sh, 'dxf'), 'application/dxf');
+  }
+
+  function exportAll() {
+    if (!nested || !nested.sheets.length) return;
+    nested.sheets.forEach((sh, k) => setTimeout(() => exportSheet(sh.index, 'svg'), k * 250));
+    toast(`Downloading ${nested.sheets.length} SVG file(s)…`);
+  }
+
+  // ---------- plan files ----------
+  function savePlan() {
+    if (!design) return;
+    const data = { format: 'wall-spinner-cutplan', version: 1, savedAt: new Date().toISOString(), design, settings: plan };
+    download(JSON.stringify(data, null, 2), `${slug(design.name)}.cutplan.json`, 'application/json');
+  }
+
+  function loadFile(file, asPlan) {
+    file.text().then((txt) => {
+      const raw = JSON.parse(txt);
+      if (raw.format === 'wall-spinner-cutplan') {
+        plan = mergePlan(raw.settings || {});
+        saveSettings();
+        writeInputs();
+        setDesign(raw.design, 'file');
+        toast('Plan loaded');
+      } else if (asPlan) {
+        throw new Error('not a .cutplan.json file');
+      } else {
+        setDesign(raw, 'file');
+      }
+    }).catch((e) => toast('Could not open: ' + e.message, true));
+  }
+
+  // ---------- boot ----------
+  function boot() {
+    loadSettings();
+    writeInputs();
+    bindInputs();
+    $('#cp-source').addEventListener('change', (e) => useSource(e.target.value));
+    $('[data-cp="open"]').addEventListener('click', () => $('#cp-file').click());
+    $('[data-cp="load-plan"]').addEventListener('click', () => $('#cp-plan-file').click());
+    $('[data-cp="save-plan"]').addEventListener('click', savePlan);
+    $('[data-cp="export-all"]').addEventListener('click', exportAll);
+    $('#cp-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadFile(f, false); });
+    $('#cp-plan-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadFile(f, true); });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f, false); });
+    new ResizeObserver(() => result && drawSplit()).observe($('.cp-canvas-wrap'));
+    // pick up a design sent from the designer while this tab is open
+    window.addEventListener('storage', (e) => { if (e.key === HANDOFF_KEY && $('#cp-source').value === 'editor') useSource('editor'); });
+    fillSources('editor');
+    useSource('editor');
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
+})();

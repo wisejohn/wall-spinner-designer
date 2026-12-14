@@ -1,0 +1,47 @@
+/* Cut planner page (cutplan.html). Builds on app.css. */
+.cp-design { color: var(--muted); }
+.cp-design b { color: var(--text); font-weight: 500; }
+a.btn {
+  background: #26303a; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px;
+  color: inherit; text-decoration: none; white-space: nowrap;
+}
+a.btn:hover { background: #2f3a46; }
+#cp-source { max-width: 220px; }
+
+.cp-app { flex: 1; display: flex; min-height: 0; }
+.cp-panel { order: -1; border-left: none; border-right: 1px solid var(--border); }
+.cp-panel .field { grid-template-columns: 110px 1fr auto; }
+.cp-panel .field input[type="text"] { width: 100%; }
+.cp-panel p.muted { margin: 0; }
+
+.cp-main { flex: 1; min-width: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.cp-main > .card { flex: none; }
+.cp-layer-seg { align-self: flex-start; }
+.cp-canvas-wrap { position: relative; height: min(62vh, 640px); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+.cp-canvas-wrap canvas { position: absolute; inset: 0; }
+
+.cp-warnings { display: flex; flex-direction: column; gap: 4px; }
+.cp-warn { color: var(--warn); }
+.cp-ok { color: var(--ok); }
+
+.cp-table-wrap { overflow-x: auto; }
+.cp-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cp-table th, .cp-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.cp-table th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.cp-table .n { text-align: right; }
+.cp-table tr.bad td { color: var(--warn); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+.cp-sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.cp-sheet { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.cp-sheet figcaption { color: var(--muted); font-size: 12px; }
+.cp-sheet figcaption b { color: var(--text); }
+.cp-sheet-svg { width: 100%; height: auto; background: #e9e1d2; border-radius: 4px; }
+.cp-sheet-svg path { stroke-width: 0.8; fill: rgba(184, 120, 78, 0.35); fill-rule: evenodd; }
+.cp-sheet-svg text { font-weight: 600; }
+
+@media (max-width: 760px) {
+  .cp-app { flex-direction: column; overflow-y: auto; }
+  .cp-panel { width: auto; border-right: none; border-bottom: 1px solid var(--border); overflow: visible; }
+  .cp-main { overflow: visible; }
+}

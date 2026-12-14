@@ -49,6 +49,17 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
 | Print / PDF | A paper cutting template at true scale. Large discs are tiled across Letter, Legal, Tabloid, A4 or A3 pages, with overlap bands, registration marks and a 50 mm scale check. |
 | PNG | Image of the preview. |
 
+### Cut planner (large spinners)
+
+**Cut planner** in the top bar opens `cutplan.html` with the current design (it can also open a `.spinner.json` file or a library entry). It splits each disc into pieces that fit a small laser bed (default 600 × 500 mm of a 2 ft panel), for building spinners up to about 4 ft from two laminated 3 mm layers:
+
+- **Ring seams per layer**, staggered between the face and back layers so the overlap forms a glued lap joint. Pieces that are rotated copies of each other are detected, so every arm piece is identical.
+- **Alignment pin holes** through both layers, in the lap band and just past the outer seam.
+- **Kerf compensation**, a fit check against the bed, weight estimates, and **nesting** onto as few panels as possible (pieces keep their grain direction and can turn 180°).
+- **SVG / DXF per sheet** (red = cut, blue = engraved labels on the back layer). The back disc can be cut mirrored.
+
+Plans save as `.cutplan.json`. Decorative dovetail joints, sector seams for rim designs, a balancing worksheet and an assembly guide are the next phases; see [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
+
 ### How the cut outline is made
 
 The app merges the hub, every arm, the rim, and the holes into one outline. To do this, it paints the disc at about 0.08 mm per pixel. It then traces the edge with sub-pixel marching squares and simplifies the result to within about 0.03 mm.
