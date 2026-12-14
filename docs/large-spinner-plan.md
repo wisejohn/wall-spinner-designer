@@ -1,6 +1,6 @@
 # Large spinner cut plan (planning doc)
 
-Status: Phases 0–2 built (`designer/cutplan.html`, 2026-12-14): dovetails, test coupon and the radial-colour seam hint are in, and raster first-fit nesting was pulled in early from Phase 3. Written 2026-12-12.
+Status: Phases 0–2 built (`designer/cutplan.html`, 2026-12-14): dovetails and the test coupon are in, and raster first-fit nesting was pulled in early from Phase 3. Written 2026-12-12.
 
 Implementation note: instead of vendoring a polygon-clipping library, the planner reuses the designer's paint-and-trace approach. Each band of the disc is masked to its ring, traced at low resolution to find pieces and their rotated copies, and one of each kind is traced at 0.08 mm. Kerf is a vertex-normal offset, and pins are circles placed where an arm crosses the pin radius with enough material.
 
@@ -28,7 +28,7 @@ Split every disc into **concentric rings** (a round core plus outer pieces), and
 `.spinner.json` (`format: "wall-spinner-design"`, `version: 1`), from `designer/js/state.js`:
 
 - `disc`: `spokes` (arm count N), `cutouts` (repeat count M for cutout shapes), `diameter`, `hubDiameter`, `holeDiameter`, `rimWidth`, `clipToDisc`, `thickness`, `boltCount`, `boltDiameter`, `boltCircle`.
-- `colors`: `front`, `back`, `wall`, plus radial colour (`radial`, `frontOuter`, `backOuter`, `split` as % of the radius, `blend`).
+- `colors`: display only. The planner ignores them: colour has no effect on the cuts.
 - `shapes[]`: the master arm in arm space (mm, origin at the centre, +y down, arm pointing to 12 o'clock). Each shape is a `stroke` (variable-width spine) or an `outline` (closed Bézier). It can have `mirror` (a mirrored copy about the arm axis) and `cut` (subtracted, repeated M times instead of N).
 - Optional `reference` (trace image). The planner ignores it.
 
@@ -84,8 +84,6 @@ Dovetail details:
 | **Bow-tie (butterfly) inlay key** | Separate key piece over a straight seam | Medium | Can be cut from contrasting ply or painted a different colour. All keys are identical, so balance holds. |
 | **Jigsaw knob** | Classic puzzle | Low | Most forgiving to fit, and the most "toy-like" |
 | **Zipper (finger) seam** | Row of small square teeth | High | Most cut time. A strong feature line. |
-
-Paint pairs well with any of these. With **radial colour**, set `colors.split` so the colour change falls on the core seam. The core is one colour and the outer pieces another, and they can be painted **before** glue-up for perfectly crisp edges.
 
 ## 3. Geometry of the split
 
@@ -223,7 +221,7 @@ Sheet   { index, layer, placements: [{ pieceId, x, y, rot }], utilisation }
 | --- | --- | --- |
 | **0. Prerequisites** (designer) | Windowed high-resolution `traceCut`. "Open in cut planner" handoff. Vendor the clipping library. | A 1220 mm design traces at ≤ 0.1 mm via one sector, and its area matches the full trace within 0.5% |
 | **1. MVP planner** | New page: load the design, set layers / ring radii / stagger / kerf, butt seams, pins, fit check, one piece per sheet SVG/DXF, piece list with mass estimates | The 2 × 3 mm, 900 mm test build can be cut and glued from its output |
-| **2. Decorative joints** | Dovetail tabs on the face layer (other styles later if wanted). Fit setting, test coupon. Radial colour seam alignment hint. | The coupon cuts and press-fits at the chosen fit |
+| **2. Decorative joints** | Dovetail tabs on the face layer (other styles later if wanted). Fit setting, test coupon. | The coupon cuts and press-fits at the chosen fit |
 | **3. Nesting and labels** | Grain-constrained nesting, same-sheet grouping, engrave labels, utilisation report | All pieces for a 1220 mm, 6-arm design nest without manual moves |
 | **4. Balance and assembly** | Weight entry, optimal arrangement, correction calculator, printable assembly guide and glue-up mat | The first big spinner reaches a static balance target (settles randomly, no preferred stop) after correction |
 | **5. Extras** | Sector seams for rim designs, multiple rings, exploded 3D preview, stiffness warning | Rim designs at 4 ft split into congruent sectors with staggered seams |

@@ -200,7 +200,7 @@
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
     const ctx = cv.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = design ? design.colors.wall : '#ddd';
+    ctx.fillStyle = '#e9e5de';
     ctx.fillRect(0, 0, cv.width, cv.height);
     if (!result) return;
     const z = (Math.min(W, H) * 0.47) / result.ext;
@@ -230,9 +230,9 @@
         });
       }
     } else {
-      // the design in its own colour, both layers' seams on top
+      // the design in one neutral colour, both layers' seams on top
       const all = result.classes.filter((k) => k.layerIndex === 0);
-      ctx.fillStyle = design.colors.front;
+      ctx.fillStyle = '#c9a27e';
       for (const c of all) {
         const base = path(c.raw);
         c.angles.forEach((a) => { ctx.save(); ctx.rotate(a); ctx.fill(base, 'evenodd'); ctx.restore(); });
@@ -271,13 +271,6 @@
     const info = [];
     const tabs = result.joints.reduce((s, j) => s + j.count, 0);
     if (tabs) info.push(`${tabs} dovetail(s) per disc, at ${plan.dovetail.fit} mm clearance per side. Cut the test coupon first to check the fit.`);
-    // radial colour: suggest putting the colour change on the visible (face) seam
-    const c = design.colors, face = plan.layers[0].rings[0];
-    if (c.radial && face > 0) {
-      const R0 = design.disc.diameter / 2, at = (c.split / 100) * R0;
-      if (Math.abs(at - face) > 2) info.push(`The radial colour changes at r ${fmt(at)} mm but the face seam is at r ${fmt(face)} mm. Set “Change at” to ${fmt((face / R0) * 100)}% in the designer to paint the core and the arms separately before glue-up.`);
-      else info.push('The radial colour change sits on the face seam, so the core and arms can be painted separately before glue-up.');
-    }
     $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') +
       (w.length ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
       info.map((t) => `<div class="cp-info">ℹ ${CP.esc(t)}</div>`).join('');
