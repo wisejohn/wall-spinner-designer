@@ -55,6 +55,8 @@
     out.pins = Object.assign(CP.defaults().pins, raw.pins || {});
     out.labels = Object.assign(CP.defaults().labels, raw.labels || {});
     out.dovetail = Object.assign(CP.defaults().dovetail, raw.dovetail || {});
+    out.nest = Object.assign(CP.defaults().nest, raw.nest || {});
+    out.speed = Object.assign(CP.defaults().speed, raw.speed || {});
     if (!Array.isArray(raw.layers) || raw.layers.length < 2) out.layers = CP.defaults().layers;
     out.layers.forEach((l, i) => { if (!l.joint) l.joint = (CP.defaults().layers[i] || {}).joint || 'butt'; });
     return out;
@@ -81,7 +83,7 @@
   function bindInputs() {
     $$('[data-set]').forEach((el) => {
       el.addEventListener('change', () => {
-        let v = el.type === 'checkbox' ? el.checked : el.type === 'number' || el.tagName === 'SELECT' ? parseFloat(el.value) : el.value;
+        let v = el.type === 'checkbox' ? el.checked : el.type === 'number' || (el.tagName === 'SELECT' && /^-?[\d.]+$/.test(el.value)) ? parseFloat(el.value) : el.value;
         if (typeof v === 'number' && !isFinite(v)) { writeInputs(); return; }
         setPath(plan, el.dataset.set, v);
         changed();
@@ -295,15 +297,27 @@
     $('#cp-totals').textContent = `${pieces} per disc · ${pieces * discs} in all · about ${fmt(perDisc / 1000, 2)} kg per disc before glue`;
   }
 
+  const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${fmt(s / 60)} min`);
+  const sheetTitle = (sh) => `${sh.layer.name} layer${sh.disc != null ? ` · disc ${sh.disc + 1}` : ''}`;
+
   function renderSheets() {
     const el = $('#cp-sheets');
     const sheets = nested.sheets;
+    sheets.forEach((sh) => (sh.stats = CP.sheetStats(sh, plan)));
+    const tot = sheets.reduce((a, sh) => ({ cut: a.cut + sh.stats.cut, eng: a.eng + sh.stats.engrave, t: a.t + sh.stats.seconds, u: a.u + sh.utilisation, nl: a.nl + sh.stats.unlabelled }), { cut: 0, eng: 0, t: 0, u: 0, nl: 0 });
     $('#cp-sheet-totals').textContent = `${sheets.length} panel(s) of ${plan.material.bed.w} × ${plan.material.bed.h} mm`;
+    $('#cp-report').innerHTML = sheets.length ? `
+      <span><b>${sheets.length}</b> panels</span>
+      <span><b>${Math.round((tot.u / sheets.length) * 100)}%</b> average use</span>
+      <span><b>${fmt(tot.cut / 1000, 1)} m</b> cut</span>
+      <span><b>${fmt(tot.eng / 1000, 1)} m</b> engrave</span>
+      <span>about <b>${mins(tot.t)}</b> of laser time</span>
+      ${tot.nl ? `<span class="cp-warn-inline">⚠ ${tot.nl} piece(s) too small for a label</span>` : ''}` : '';
     el.innerHTML = sheets.map((sh) => {
       const svg = CP.sheetSVG(sh, plan).replace(/^<\?xml[^>]*>\s*/, '').replace(/<!--[\s\S]*?-->\s*/, '')
         .replace('<svg ', '<svg class="cp-sheet-svg" ');
       return `<figure class="cp-sheet">
-        <figcaption><b>Sheet ${sh.index}</b> · ${CP.esc(sh.layer.name)} layer · ${sh.items.length} piece(s) · ${Math.round(sh.utilisation * 100)}% used</figcaption>
+        <figcaption><b>Sheet ${sh.index}</b> · ${CP.esc(sheetTitle(sh))} · ${sh.items.length} piece(s) · ${Math.round(sh.utilisation * 100)}% used<br><span class="muted">${fmt(sh.stats.cut / 1000, 1)} m cut · ${mins(sh.stats.seconds)}</span></figcaption>
         ${svg}
         <div class="row gap"><button type="button" data-sheet-svg="${sh.index}" class="grow">SVG</button><button type="button" data-sheet-dxf="${sh.index}" class="grow">DXF</button></div>
       </figure>`;
@@ -312,7 +326,7 @@
     $$('[data-sheet-dxf]', el).forEach((b) => b.addEventListener('click', () => exportSheet(+b.dataset.sheetDxf, 'dxf')));
   }
 
-  const sheetName = (sh, ext) => `${slug(design.name)}-sheet${String(sh.index).padStart(2, '0')}-${slug(sh.layer.name)}.${ext}`;
+  const sheetName = (sh, ext) => `${slug(design.name)}-sheet${String(sh.index).padStart(2, '0')}-${slug(sh.layer.name)}${sh.disc != null ? '-disc' + (sh.disc + 1) : ''}.${ext}`;
 
   function exportSheet(i, kind) {
     const sh = nested.sheets.find((s) => s.index === i);
@@ -321,10 +335,28 @@
     else download(CP.sheetDXF(sh, plan), sheetName(sh, 'dxf'), 'application/dxf');
   }
 
+  // One ZIP: every sheet as SVG and DXF, the test coupon, a sheet report and the plan itself.
   function exportAll() {
     if (!nested || !nested.sheets.length) return;
-    nested.sheets.forEach((sh, k) => setTimeout(() => exportSheet(sh.index, 'svg'), k * 250));
-    toast(`Downloading ${nested.sheets.length} SVG file(s)…`);
+    const files = [];
+    const csv = [['sheet', 'layer', 'disc', 'pieces', 'used %', 'cut m', 'engrave m', 'minutes', 'piece ids']];
+    for (const sh of nested.sheets) {
+      files.push({ name: 'svg/' + sheetName(sh, 'svg'), data: CP.sheetSVG(sh, plan) });
+      files.push({ name: 'dxf/' + sheetName(sh, 'dxf'), data: CP.sheetDXF(sh, plan) });
+      const st = sh.stats || CP.sheetStats(sh, plan);
+      csv.push([sh.index, sh.layer.name, sh.disc != null ? sh.disc + 1 : 'any', sh.items.length, Math.round(sh.utilisation * 100),
+        (st.cut / 1000).toFixed(2), (st.engrave / 1000).toFixed(2), (st.seconds / 60).toFixed(1), sh.items.map((p) => p.inst.id).join(' ')]);
+    }
+    const q = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v);
+    files.push({ name: 'sheets.csv', data: csv.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n' });
+    files.push({ name: 'dovetail-test-coupon.svg', data: CP.couponSVG(plan) });
+    files.push({ name: `${slug(design.name)}.cutplan.json`, data: JSON.stringify({ format: 'wall-spinner-cutplan', version: 1, savedAt: new Date().toISOString(), design, settings: plan }, null, 2) });
+    const url = URL.createObjectURL(CP.zip(files));
+    const a = document.createElement('a');
+    a.href = url; a.download = `${slug(design.name)}-cut-files.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`Downloaded ${nested.sheets.length} sheet(s) as one ZIP`);
   }
 
   // ---------- plan files ----------

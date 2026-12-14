@@ -46,3 +46,6 @@ a.btn:hover { background: #2f3a46; }
   .cp-main { overflow: visible; }
 }
 .cp-info { color: var(--accent); }
+.cp-report { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; font-size: 13px; }
+.cp-report:empty { display: none; }
+.cp-warn-inline { color: #e0a020; }

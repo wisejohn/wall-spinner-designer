@@ -1,6 +1,6 @@
 # Large spinner cut plan (planning doc)
 
-Status: Phases 0–2 built (`designer/cutplan.html`, 2026-12-14): dovetails and the test coupon are in, and raster first-fit nesting was pulled in early from Phase 3. Written 2026-12-12.
+Status: Phases 0–3 built (`designer/cutplan.html`, 2026-12-14): dovetails, the test coupon, grain-constrained nesting with per-disc grouping, single-line engraved labels and the sheet report are in. Written 2026-12-12.
 
 Implementation note: instead of vendoring a polygon-clipping library, the planner reuses the designer's paint-and-trace approach. Each band of the disc is masked to its ring, traced at low resolution to find pieces and their rotated copies, and one of each kind is traced at 0.08 mm. Kerf is a vertex-normal offset, and pins are circles placed where an arm crosses the pin radius with enough material.
 

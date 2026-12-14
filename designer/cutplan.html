@@ -22,7 +22,7 @@
       <button data-cp="save-plan" title="Save these settings with the design as a .cutplan.json file">Save plan</button>
       <button data-cp="load-plan" title="Open a .cutplan.json file">Load plan…</button>
       <span class="sep"></span>
-      <button data-cp="export-all" class="primary" title="Download every sheet as SVG">All sheets (SVG)</button>
+      <button data-cp="export-all" class="primary" title="One ZIP: every sheet as SVG and DXF, a sheet report (CSV), the test coupon and the plan">Download all (ZIP)</button>
     </div>
   </header>
 
@@ -45,7 +45,7 @@
         <label class="field"><span>Back seams</span><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="muted" data-ring-dia="1"></span></label>
         <label class="field"><span>Face joint</span><select data-joint="0"><option value="dovetail">Dovetail tabs</option><option value="butt">Plain butt seam</option></select><span></span></label>
         <label class="field"><span>Back joint</span><select data-joint="1"><option value="butt">Plain butt seam</option><option value="dovetail">Dovetail tabs</option></select><span></span></label>
-        <label class="check-line" title="Engrave piece IDs on the back layer. It is cut with its glue side up, so they won't show."><input type="checkbox" data-set="labels.back"> Engrave labels on the back layer</label>
+
       </section>
 
       <section class="card" id="cp-dovetail">
@@ -57,6 +57,18 @@
         <label class="field" title="Arms narrower than this at the seam get a plain butt seam"><span>Min arm width</span><input type="number" class="num" min="5" step="1" data-set="dovetail.minArm"><span class="muted">mm</span></label>
         <label class="field" title="Rounds the tab's head corners so it seats fully in the laser-rounded socket"><span>Relief radius</span><input type="number" class="num" min="0" step="0.05" data-set="dovetail.relief"><span class="muted">mm</span></label>
         <button type="button" data-cp="coupon" title="Dovetail pairs at four clearances plus a pin-hole gauge">Test coupon (SVG)</button>
+      </section>
+
+      <section class="card">
+        <h2>Labels &amp; nesting</h2>
+        <p class="muted">Labels are the piece ID and an arrow to the disc centre, engraved as single lines on the glue face only.</p>
+        <label class="check-line" title="The back layer is cut glue side up, so its labels never show"><input type="checkbox" data-set="labels.back"> Label the back layer</label>
+        <label class="check-line" title="Cuts the face layer flipped, glue side up, so its labels end up on the hidden side. The laser's top face then goes on the glue side."><input type="checkbox" data-set="labels.face"> Label the face layer (cut it flipped)</label>
+        <label class="field" title="Keep each disc's pieces on their own panels, e.g. to cut each disc from one batch of ply"><span>Panels</span><select data-set="nest.group"><option value="layer">Share between discs</option><option value="disc">One disc per panel</option></select><span></span></label>
+        <label class="field" title="How far a piece may turn away from its grain-true angle to pack tighter (it may always turn 180°). Larger is slower."><span>Grain tolerance</span><select data-set="nest.grain"><option value="0">0° (grain true)</option><option value="10">±10°</option><option value="20">±20°</option><option value="45">±45°</option></select><span></span></label>
+        <label class="field" title="Finer packs tighter but takes longer"><span>Nesting grid</span><select data-set="nest.grid"><option value="1">1 mm (slow)</option><option value="2">2 mm</option><option value="3">3 mm (fast)</option></select><span></span></label>
+        <label class="field" title="For the laser-time estimate"><span>Cut speed</span><input type="number" class="num" min="1" step="1" data-set="speed.cut"><span class="muted">mm/s</span></label>
+        <label class="field" title="For the laser-time estimate"><span>Engrave speed</span><input type="number" class="num" min="1" step="1" data-set="speed.engrave"><span class="muted">mm/s</span></label>
       </section>
 
       <section class="card">
@@ -88,6 +100,7 @@
 
       <section class="card">
         <h2>Sheets <span class="hint" id="cp-sheet-totals"></span></h2>
+        <div class="cp-report" id="cp-report"></div>
         <div class="cp-sheets" id="cp-sheets"></div>
       </section>
     </main>

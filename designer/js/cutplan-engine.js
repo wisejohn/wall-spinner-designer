@@ -23,7 +23,13 @@
     // dovetail tabs on seams of layers with joint 'dovetail'
     dovetail: { neck: 0.4, angle: 12, fit: 0.05, minArm: 18, relief: 0.3, wall: 3 },
     pins: { enabled: true, diameter: 3, wall: 3 },
-    labels: { back: true },
+    // engraved piece IDs with an arrow to the disc centre, on glue faces only. The back layer is
+    // cut glue side up; labelling the face layer means cutting it flipped (glue side up too).
+    labels: { back: true, face: false },
+    // group: 'layer' | 'disc' (each disc's layer on its own panels). grain: how far (degrees) a piece
+    // may turn away from its grain-true angle, besides the free 180° turn.
+    nest: { grid: 2, group: 'layer', grain: 0 },
+    speed: { cut: 20, engrave: 100 }, // mm/s, for the time estimate
     res: 0.08, // mm per pixel for piece outlines
   });
 
@@ -393,6 +399,7 @@
       const allPts = c.loops.filter((l) => l.outer).flatMap((l) => l.pts);
       c.fit = CP.minRect(allPts);
       c.label = labelPoint(c.raw);
+      c.mark = markLayout(c, plan);
       const uw = m.bed.w - 2 * m.bed.margin, uh = m.bed.h - 2 * m.bed.margin;
       c.fits = c.fit.w <= uw && c.fit.h <= uh;
       if (!c.fits) {
@@ -443,16 +450,115 @@
     const holes = raw.filter((l) => !l.outer);
     const b = bbox(outer.pts);
     let best = centroid(outer.pts), bestD = -1;
-    const n = 24;
+    const n = 24, cands = [];
     for (let i = 0; i <= n; i++) {
       for (let j = 0; j <= n; j++) {
         const p = { x: b.minX + (b.w * i) / n, y: b.minY + (b.h * j) / n };
         if (!G.pointInPoly(p, outer.pts) || holes.some((h) => G.pointInPoly(p, h.pts))) continue;
         const d = Math.min(distToLoop(p, outer.pts), ...holes.map((h) => distToLoop(p, h.pts)));
+        cands.push({ p, d });
         if (d > bestD) { bestD = d; best = p; }
       }
     }
-    return Object.assign(best, { room: bestD });
+    cands.sort((a, b2) => b2.d - a.d);
+    return Object.assign({ x: best.x, y: best.y }, { room: bestD, cands: cands.slice(0, 10).map((c) => c.p) });
+  }
+
+  // ---------- labels: a single-stroke font, so labels engrave as vector lines ----------
+  // Glyphs on a 4 × 6 grid (y down), as polylines.
+  const FONT = {
+    0: [[0, 0, 4, 0, 4, 6, 0, 6, 0, 0], [4, 0, 0, 6]], 1: [[1, 1, 2, 0, 2, 6], [1, 6, 3, 6]],
+    2: [[0, 1, 1, 0, 3, 0, 4, 1, 4, 2, 0, 6, 4, 6]], 3: [[0, 0, 4, 0, 2, 2.5, 3, 2.5, 4, 3.5, 4, 5, 3, 6, 1, 6, 0, 5]],
+    4: [[3, 6, 3, 0, 0, 4, 4, 4]], 5: [[4, 0, 0, 0, 0, 2.5, 3, 2.5, 4, 3.5, 4, 5, 3, 6, 0, 6]],
+    6: [[3, 0, 1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 3.5, 3, 2.5, 0, 2.5]], 7: [[0, 0, 4, 0, 1.5, 6]],
+    8: [[1, 0, 3, 0, 4, 1, 4, 2, 3, 3, 1, 3, 0, 4, 0, 5, 1, 6, 3, 6, 4, 5, 4, 4, 3, 3], [1, 3, 0, 2, 0, 1, 1, 0]],
+    9: [[4, 3.5, 1, 3.5, 0, 2.5, 0, 1, 1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6]],
+    A: [[0, 6, 0, 2, 2, 0, 4, 2, 4, 6], [0, 3.5, 4, 3.5]], B: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3], [0, 0, 3, 0, 4, 1, 4, 2, 3, 3]],
+    C: [[4, 1, 3, 0, 1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5]], D: [[0, 0, 0, 6, 2.5, 6, 4, 4.5, 4, 1.5, 2.5, 0, 0, 0]],
+    E: [[4, 0, 0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], F: [[4, 0, 0, 0, 0, 6], [0, 3, 3, 3]],
+    G: [[4, 1, 3, 0, 1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 3.5, 2, 3.5]], H: [[0, 0, 0, 6], [4, 0, 4, 6], [0, 3, 4, 3]],
+    I: [[1, 0, 3, 0], [2, 0, 2, 6], [1, 6, 3, 6]], J: [[4, 0, 4, 5, 3, 6, 1, 6, 0, 5]],
+    K: [[0, 0, 0, 6], [4, 0, 0, 3.5], [1.3, 2.6, 4, 6]], L: [[0, 0, 0, 6, 4, 6]],
+    M: [[0, 6, 0, 0, 2, 3, 4, 0, 4, 6]], N: [[0, 6, 0, 0, 4, 6, 4, 0]],
+    O: [[1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0]], P: [[0, 6, 0, 0, 3, 0, 4, 1, 4, 2, 3, 3, 0, 3]],
+    Q: [[1, 0, 3, 0, 4, 1, 4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0], [2.5, 4.5, 4, 6]],
+    R: [[0, 6, 0, 0, 3, 0, 4, 1, 4, 2, 3, 3, 0, 3], [2, 3, 4, 6]],
+    S: [[4, 1, 3, 0, 1, 0, 0, 1, 0, 2, 1, 3, 3, 3, 4, 4, 4, 5, 3, 6, 1, 6, 0, 5]], T: [[0, 0, 4, 0], [2, 0, 2, 6]],
+    U: [[0, 0, 0, 5, 1, 6, 3, 6, 4, 5, 4, 0]], V: [[0, 0, 2, 6, 4, 0]], W: [[0, 0, 1, 6, 2, 3, 3, 6, 4, 0]],
+    X: [[0, 0, 4, 6], [4, 0, 0, 6]], Y: [[0, 0, 2, 3, 4, 0], [2, 3, 2, 6]], Z: [[0, 0, 4, 0, 0, 6, 4, 6]],
+    '-': [[0.5, 3, 3.5, 3]], '+': [[2, 1.5, 2, 4.5], [0.5, 3, 3.5, 3]], '.': [[1.6, 5.4, 2.4, 5.4, 2.4, 6, 1.6, 6, 1.6, 5.4]],
+    ' ': [],
+  };
+  const ADV = 5.5; // advance per glyph, in grid units
+  const textWidth = (text, size) => ((text.length * ADV - 1.5) * size) / 6;
+  // Polylines for `text` centred at c, reading along unit vector ax (down = ax turned 90°).
+  CP.strokeText = (text, c, size, ax = { x: 1, y: 0 }) => {
+    const k = size / 6, w = textWidth(text, size), dn = { x: -ax.y, y: ax.x };
+    const out = [];
+    [...String(text).toUpperCase()].forEach((ch, i) => {
+      for (const g of FONT[ch] || []) {
+        const pts = [];
+        for (let q = 0; q < g.length; q += 2) {
+          const u = (i * ADV + g[q]) * k - w / 2, v = g[q + 1] * k - size / 2;
+          pts.push({ x: c.x + ax.x * u + dn.x * v, y: c.y + ax.y * u + dn.y * v });
+        }
+        out.push(pts);
+      }
+    });
+    return out;
+  };
+  const arrowLines = (from, to) => {
+    const d = G.norm(G.sub(to, from)), L = G.dist(from, to) * 0.35;
+    const head = (a) => { const r = G.rotate(d, a); return G.sub(to, G.mul(r, L)); };
+    return [[from, to], [head(0.45), to, head(-0.45)]];
+  };
+
+  // Longest label this class will carry (D2-F1A-12 and so on).
+  const maxLabel = (c) => `D9-${c.id}${c.count > 1 ? '-' + String(c.count).replace(/\d/g, '9') : ''}`;
+
+  // Choose where the label goes and how big, in disc space: text plus an arrow to the centre,
+  // as large as fits inside the piece away from edges, holes and pins. Two layouts: inline (text
+  // then arrow, along the arrow) and stacked (text across, arrow beside it).
+  function markLayout(c, plan) {
+    const outer = c.raw.find((l) => l.outer);
+    if (!outer) return null;
+    const holes = c.raw.filter((l) => !l.outer);
+    const pinR = plan.pins.diameter / 2;
+    const margin = 1.2 + (plan.material.kerf || 0);
+    const ok = (p) => G.pointInPoly(p, outer.pts) && !holes.some((h) => G.pointInPoly(p, h.pts)) &&
+      distToLoop(p, outer.pts) >= margin && holes.every((h) => distToLoop(p, h.pts) >= margin) &&
+      c.pins.every((q) => G.dist(p, q) >= pinR + margin);
+    const label = maxLabel(c);
+    let best = null;
+    const cands = [c.label].concat(c.label.cands || []);
+    for (const at of cands) {
+      const toC = G.len(at) > 1e-6 ? G.norm(G.mul(at, -1)) : { x: 0, y: -1 };
+      const across = { x: -toC.y, y: toC.x };
+      for (let size = 10; size >= 2.5; size -= 0.5) {
+        if (best && size <= best.size) break;
+        const w = textWidth(label, size), aLen = Math.max(4, 1.4 * size), gap = 0.5 * size;
+        const layouts = [
+          // inline: [text][gap][arrow→centre] along toC, centred on `at`
+          { tc: G.add(at, G.mul(toC, -(gap + aLen) / 2)), tax: toC, tw: w, th: size,
+            a0: G.add(at, G.mul(toC, w / 2 - (gap + aLen) / 2 + gap)), a1: G.add(at, G.mul(toC, (w + gap + aLen) / 2)) },
+          // stacked: text across the arrow, arrow on the centre side of the text
+          { tc: G.add(at, G.mul(toC, -(gap + aLen) / 2)), tax: across, tw: w, th: size,
+            a0: G.add(at, G.mul(toC, size / 2 - (gap + aLen) / 2 + gap)), a1: G.add(at, G.mul(toC, size / 2 + (gap + aLen) / 2)) },
+        ];
+        for (const L of layouts) {
+          const dn = { x: -L.tax.y, y: L.tax.x };
+          const pts = [];
+          for (let i = 0; i <= 6; i++) for (let j = 0; j <= 2; j++) {
+            pts.push(G.add(L.tc, G.add(G.mul(L.tax, (i / 6 - 0.5) * L.tw), G.mul(dn, (j / 2 - 0.5) * L.th))));
+          }
+          for (let i = 0; i <= 4; i++) pts.push(G.lerp(L.a0, L.a1, i / 4));
+          const hw = G.dist(L.a0, L.a1) * 0.35 * Math.sin(0.45);
+          pts.push(G.add(L.a1, G.mul(across, hw + 0.5)), G.add(L.a1, G.mul(across, -hw - 0.5)));
+          if (pts.every(ok)) { best = Object.assign({ size }, L); break; }
+        }
+      }
+    }
+    return best;
   }
 
   // ---------- fit: minimum-area bounding rectangle (rotating calipers on the hull) ----------
@@ -501,23 +607,36 @@
   // Shape of a piece on the sheet (before placement): representative, mirrored if needed,
   // rotated so its minimum rectangle is axis-aligned, moved to start at (0, 0).
   // Every copy of a class uses the same rotation, so the grain runs the same way along each arm.
-  CP.sheetShape = (inst) => {
+  // A piece is cut flipped when its disc is mirrored, or when its layer is cut glue side up for
+  // labels (the face layer), but not both.
+  CP.isFlipped = (inst, plan) => !!inst.mirror !== !!(inst.cls.layerIndex === 0 && plan && plan.labels.face);
+
+  CP.sheetShape = (inst, plan, extra = 0) => {
     const c = inst.cls;
+    const flip = CP.isFlipped(inst, plan);
     const tf = (pts) => {
-      let q = inst.mirror ? mirLoop(pts) : pts;
-      return rotLoop(q, inst.mirror ? -c.fit.angle : c.fit.angle);
+      let q = flip ? mirLoop(pts) : pts;
+      return rotLoop(q, (flip ? -c.fit.angle : c.fit.angle) + extra);
     };
     const loops = c.loops.map((l) => ({ pts: tf(l.pts), outer: l.outer, pin: l.pin }));
     const lab = tf([c.label])[0];
     const b = bbox(loops.filter((l) => l.outer).flatMap((l) => l.pts));
     const move = (p) => ({ x: p.x - b.minX, y: p.y - b.minY });
-    return { loops: loops.map((l) => Object.assign(l, { pts: l.pts.map(move) })), w: b.w, h: b.h, label: move(lab) };
+    const shape = { loops: loops.map((l) => Object.assign(l, { pts: l.pts.map(move) })), w: b.w, h: b.h, label: move(lab), flip, extra };
+    if (c.mark) {
+      const M = c.mark;
+      const [tc, tx, a0, a1] = tf([M.tc, G.add(M.tc, M.tax), M.a0, M.a1]).map(move);
+      shape.mark = { tc, tx, a0, a1, size: M.size };
+    }
+    return shape;
   };
 
   // Turn a sheet shape by 180° (keeps the grain direction) and move it back to (0, 0).
   function turn180(shape) {
     const t = (p) => ({ x: shape.w - p.x, y: shape.h - p.y });
-    return { loops: shape.loops.map((l) => Object.assign({}, l, { pts: l.pts.map(t) })), w: shape.w, h: shape.h, label: t(shape.label), turned: true };
+    const out = { loops: shape.loops.map((l) => Object.assign({}, l, { pts: l.pts.map(t) })), w: shape.w, h: shape.h, label: t(shape.label), flip: shape.flip, extra: shape.extra, turned: true };
+    if (shape.mark) { const M = shape.mark; out.mark = { tc: t(M.tc), tx: t(M.tx), a0: t(M.a0), a1: t(M.a1), size: M.size }; }
+    return out;
   }
 
   // Occupancy raster of a shape, grown by half the gap: per row, a list of [from, to) cell spans.
@@ -559,33 +678,69 @@
   CP.nest = (instances, plan) => {
     const m = plan.material;
     const uw = m.bed.w - 2 * m.bed.margin, uh = m.bed.h - 2 * m.bed.margin;
-    const g = plan.nestGrid || 2; // mm per cell
+    const g = (plan.nest && plan.nest.grid) || 2; // mm per cell
+    const byDisc = plan.nest && plan.nest.group === 'disc';
     const GW = Math.floor(uw / g), GH = Math.floor(uh / g);
     const grow = m.gap / 2;
     const sheets = [];
     const unplaced = [];
-    const byLayer = new Map();
+    const byLayer = new Map(); // group key -> pieces
     for (const inst of instances) {
-      const k = inst.cls.layerIndex;
+      const k = inst.cls.layerIndex * 100 + (byDisc ? inst.disc : 0);
       if (!byLayer.has(k)) byLayer.set(k, []);
       byLayer.get(k).push(inst);
     }
     // the raster of a shape depends only on its class, disc mirroring and turn
     const cellCache = new Map();
     const cellsFor = (inst, shape) => {
-      const key = inst.cls.id + '|' + inst.mirror + '|' + !!shape.turned;
+      const key = inst.cls.id + '|' + !!shape.flip + '|' + !!shape.turned + '|' + shape.extra;
       if (!cellCache.has(key)) cellCache.set(key, shapeCells(shape, g, grow));
       return cellCache.get(key);
     };
 
-    for (const [li, list] of [...byLayer.entries()].sort((a, b) => a[0] - b[0])) {
-      const items = list.map((inst) => Object.assign(inst, { shape: CP.sheetShape(inst) }))
-        .sort((a, b) => b.cls.area - a.cls.area);
+    for (const [key, list] of [...byLayer.entries()].sort((a, b) => a[0] - b[0])) {
+      const li = Math.floor(key / 100), disc = byDisc ? key % 100 : null;
+      const tol = Math.max(0, +(plan.nest && plan.nest.grain) || 0);
+      const extras = [0];
+      for (let a = 5; a <= tol + 1e-9; a += 5) extras.push(a, -a);
+      const variantCache = new Map();
+      list.forEach((inst) => {
+        inst.shape = CP.sheetShape(inst, plan);
+        const key = inst.cls.id + '|' + inst.shape.flip;
+        if (!variantCache.has(key)) {
+          variantCache.set(key, extras.flatMap((e) => { const v = e ? CP.sheetShape(inst, plan, (e * Math.PI) / 180) : inst.shape; return [v, turn180(v)]; }));
+        }
+        inst.variants = variantCache.get(key);
+      });
+      // try a couple of orders and keep whichever needs fewer panels
+      const orders = [
+        (a, b) => b.cls.area - a.cls.area,
+        (a, b) => Math.max(b.shape.w, b.shape.h) - Math.max(a.shape.w, a.shape.h) || b.cls.area - a.cls.area,
+      ];
+      let bestRun = null;
+      for (const ord of orders) {
+        const run = packGroup(list.slice().sort(ord), li, disc);
+        if (!bestRun || run.sheets.length < bestRun.sheets.length ||
+          (run.sheets.length === bestRun.sheets.length && run.unplaced.length < bestRun.unplaced.length)) bestRun = run;
+      }
+      bestRun.sheets.forEach((sh) => {
+        const used = sh.items.reduce((s, p) => s + p.inst.cls.area, 0);
+        sh.utilisation = used / (m.bed.w * m.bed.h);
+        delete sh.occ; delete sh.pre;
+      });
+      sheets.push(...bestRun.sheets);
+      unplaced.push(...bestRun.unplaced);
+    }
+    sheets.forEach((sh, i) => (sh.index = i + 1));
+    return { sheets, unplaced };
+
+    function packGroup(items, li, disc) {
+      const unplaced = [];
       const layerSheets = [];
       const newSheet = () => {
         const occ = Array.from({ length: GH }, () => new Uint8Array(GW));
         const pre = Array.from({ length: GH }, () => new Int32Array(GW + 1));
-        const sh = { layerIndex: li, layer: plan.layers[li], items: [], occ, pre };
+        const sh = { layerIndex: li, layer: plan.layers[li], disc, items: [], occ, pre };
         layerSheets.push(sh);
         return sh;
       };
@@ -626,8 +781,8 @@
       };
 
       for (const it of items) {
-        const variants = [it.shape, turn180(it.shape)];
-        if (it.shape.w > uw + 1e-6 || it.shape.h > uh + 1e-6) { unplaced.push(it); continue; }
+        const variants = it.variants.filter((v) => v.w <= uw + 1e-6 && v.h <= uh + 1e-6);
+        if (!variants.length) { unplaced.push(it); continue; }
         let done = false;
         for (const sh of layerSheets.concat([null])) {
           const target = sh || newSheet();
@@ -647,15 +802,8 @@
         }
         if (!done) unplaced.push(it);
       }
-      layerSheets.forEach((sh) => {
-        const used = sh.items.reduce((s, p) => s + p.inst.cls.area, 0);
-        sh.utilisation = used / (m.bed.w * m.bed.h);
-        delete sh.occ; delete sh.pre;
-      });
-      sheets.push(...layerSheets);
+      return { sheets: layerSheets, unplaced };
     }
-    sheets.forEach((sh, i) => (sh.index = i + 1));
-    return { sheets, unplaced };
   };
 
   // ---------- export ----------
@@ -665,27 +813,40 @@
   CP.sheetGeometry = (sheet, plan) => {
     const m = plan.material;
     const ox = m.bed.margin, oy = m.bed.margin;
-    const cuts = [], texts = [];
+    const cuts = [], engrave = [];
     const labels = plan.labels[sheet.layer.id];
+    let unlabelled = 0;
     for (const p of sheet.items) {
       const s = p.shape || p.inst.shape;
-      for (const l of s.loops) cuts.push(l.pts.map((q) => ({ x: q.x + p.x + ox, y: q.y + p.y + oy })));
-      if (labels) {
-        const room = p.inst.cls.label.room || 6;
-        texts.push({ x: s.label.x + p.x + ox, y: s.label.y + p.y + oy, text: p.inst.id, size: Math.max(3, Math.min(8, room * 0.6)) });
-      }
+      const at = (q) => ({ x: q.x + p.x + ox, y: q.y + p.y + oy });
+      for (const l of s.loops) cuts.push(l.pts.map(at));
+      if (!labels) continue;
+      if (!s.mark) { unlabelled++; continue; }
+      const M = s.mark;
+      // read left to right whichever way the piece lies (text is never mirrored)
+      let ax = G.norm(G.sub(M.tx, M.tc));
+      if (ax.x < -1e-6 || (Math.abs(ax.x) <= 1e-6 && ax.y > 0)) ax = G.mul(ax, -1);
+      engrave.push(...CP.strokeText(p.inst.id, at(M.tc), M.size, ax), ...arrowLines(at(M.a0), at(M.a1)));
     }
-    return { cuts, texts, w: m.bed.w, h: m.bed.h };
+    const len = (list, closed) => list.reduce((s, pts) => s + G.polyLength(pts) + (closed ? G.dist(pts[0], pts[pts.length - 1]) : 0), 0);
+    return { cuts, engrave, w: m.bed.w, h: m.bed.h, cutLength: len(cuts, true), engraveLength: len(engrave, false), unlabelled };
+  };
+
+  // Cut and engrave lengths per sheet, and a time estimate from plan.speed.
+  CP.sheetStats = (sheet, plan) => {
+    const g = CP.sheetGeometry(sheet, plan);
+    const sp = plan.speed || { cut: 20, engrave: 100 };
+    return { cut: g.cutLength, engrave: g.engraveLength, seconds: g.cutLength / sp.cut + g.engraveLength / sp.engrave, unlabelled: g.unlabelled };
   };
 
   CP.sheetSVG = (sheet, plan, opts = {}) => {
     const g = CP.sheetGeometry(sheet, plan);
     const path = g.cuts.map((pts) => 'M' + pts.map((p) => `${f3(p.x)} ${f3(p.y)}`).join('L') + 'Z').join('');
-    const texts = g.texts.map((t) =>
-      `<text x="${f3(t.x)}" y="${f3(t.y)}" font-size="${f3(t.size)}" text-anchor="middle" dominant-baseline="central" font-family="Arial, sans-serif" fill="#0000ff">${t.text}</text>`).join('\n  ');
+    const eng = g.engrave.map((pts) => 'M' + pts.map((p) => `${f3(p.x)} ${f3(p.y)}`).join('L')).join('');
+    const texts = eng ? `<path d="${eng}" fill="none" stroke="#0000ff" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>` : '';
     const bed = opts.bed !== false ? `<rect x="0" y="0" width="${g.w}" height="${g.h}" fill="none" stroke="#000000" stroke-width="0.1"/>` : '';
     return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- ${esc(plan.designName || 'spinner')} · sheet ${sheet.index} · ${esc(sheet.layer.name)} layer. Red = cut, blue = engrave (labels), black = bed outline (don't cut). -->
+<!-- ${esc(plan.designName || 'spinner')} · sheet ${sheet.index} · ${esc(sheet.layer.name)} layer. Red = cut, blue = score/engrave lines (labels, arrow points to the disc centre), black = bed outline (don't cut). -->
 <svg xmlns="http://www.w3.org/2000/svg" width="${g.w}mm" height="${g.h}mm" viewBox="0 0 ${g.w} ${g.h}">
   ${bed}
   <path d="${path}" fill="none" stroke="#ff0000" stroke-width="0.1"/>
@@ -715,13 +876,54 @@
       for (const p of pts) { w(0, 'VERTEX'); w(8, 'CUT'); w(10, p.x.toFixed(4)); w(20, (g.h - p.y).toFixed(4)); w(30, 0); }
       w(0, 'SEQEND'); w(8, 'CUT');
     }
-    for (const t of g.texts) {
-      w(0, 'TEXT'); w(8, 'ENGRAVE'); w(10, t.x.toFixed(3)); w(20, (g.h - t.y).toFixed(3)); w(30, 0);
-      w(40, t.size.toFixed(2)); w(1, t.text); w(72, 1); w(73, 2); w(11, t.x.toFixed(3)); w(21, (g.h - t.y).toFixed(3)); w(31, 0);
+    for (const pts of g.engrave) {
+      w(0, 'POLYLINE'); w(8, 'ENGRAVE'); w(66, 1); w(70, 0);
+      w(10, 0); w(20, 0); w(30, 0);
+      for (const p of pts) { w(0, 'VERTEX'); w(8, 'ENGRAVE'); w(10, p.x.toFixed(4)); w(20, (g.h - p.y).toFixed(4)); w(30, 0); }
+      w(0, 'SEQEND'); w(8, 'ENGRAVE');
     }
     w(0, 'ENDSEC');
     w(0, 'EOF');
     return out.join('\r\n') + '\r\n';
+  };
+
+  // ---------- zip (stored, no compression) ----------
+  const CRC = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  // files: [{ name, data: string | Uint8Array }] -> Blob
+  CP.zip = (files) => {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    let off = 0;
+    const d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const f of files) {
+      const name = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+      const crc = crc32(data);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true);
+      head.setUint16(8, 0, true); head.setUint16(10, time, true); head.setUint16(12, date, true);
+      head.setUint32(14, crc, true); head.setUint32(18, data.length, true); head.setUint32(22, data.length, true);
+      head.setUint16(26, name.length, true); head.setUint16(28, 0, true);
+      parts.push(head.buffer, name, data);
+      const cd = new DataView(new ArrayBuffer(46));
+      cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true);
+      cd.setUint16(10, 0, true); cd.setUint16(12, time, true); cd.setUint16(14, date, true);
+      cd.setUint32(16, crc, true); cd.setUint32(20, data.length, true); cd.setUint32(24, data.length, true);
+      cd.setUint16(28, name.length, true); cd.setUint32(42, off, true);
+      central.push(cd.buffer, name);
+      off += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((s, b) => s + b.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+    return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
   };
 
   // ---------- test coupon ----------
@@ -789,7 +991,7 @@
      Red = cut, blue = engrave. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="${W + 2}mm" height="${H + 2}mm" viewBox="0 0 ${W + 2} ${H + 2}">
   <path d="${path}" fill="none" stroke="#ff0000" stroke-width="0.1"/>
-  ${texts.map((t) => `<text x="${f3(t.x + 1)}" y="${f3(t.y + 1)}" font-size="${t.size}" text-anchor="middle" dominant-baseline="central" font-family="Arial, sans-serif" fill="#0000ff">${t.text}</text>`).join('\n  ')}
+  <path d="${texts.flatMap((t) => CP.strokeText(t.text, { x: t.x + 1, y: t.y + 1 }, t.size)).map((pts) => 'M' + pts.map((p) => `${f3(p.x)} ${f3(p.y)}`).join('L')).join('')}" fill="none" stroke="#0000ff" stroke-width="0.1" stroke-linecap="round"/>
 </svg>
 `;
   };
