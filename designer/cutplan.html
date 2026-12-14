@@ -43,7 +43,20 @@
         <p class="muted">Ring seams, as radii in mm. Separate several with commas. Stagger the layers so no seam lines up with another: the overlap is the glued lap joint.</p>
         <label class="field"><span>Face seams</span><input type="text" class="cp-rings" data-rings="0" spellcheck="false"><span class="muted" data-ring-dia="0"></span></label>
         <label class="field"><span>Back seams</span><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="muted" data-ring-dia="1"></span></label>
+        <label class="field"><span>Face joint</span><select data-joint="0"><option value="dovetail">Dovetail tabs</option><option value="butt">Plain butt seam</option></select><span></span></label>
+        <label class="field"><span>Back joint</span><select data-joint="1"><option value="butt">Plain butt seam</option><option value="dovetail">Dovetail tabs</option></select><span></span></label>
         <label class="check-line" title="Engrave piece IDs on the back layer. It is cut with its glue side up, so they won't show."><input type="checkbox" data-set="labels.back"> Engrave labels on the back layer</label>
+      </section>
+
+      <section class="card" id="cp-dovetail">
+        <h2>Dovetails</h2>
+        <p class="muted">One tab per arm crossing, pointing out from the core into the arm piece, so the arm hooks on before the glue sets.</p>
+        <label class="field" title="Neck width as a fraction of the arm's width where it crosses the seam"><span>Neck</span><input type="number" class="num" min="0.2" max="0.7" step="0.05" data-set="dovetail.neck"><span class="muted">× arm</span></label>
+        <label class="field" title="How much the sides flare out: about 10–14° (1:5 to 1:4)"><span>Flare</span><input type="number" class="num" min="4" max="25" step="1" data-set="dovetail.angle"><span class="muted">°</span></label>
+        <label class="field" title="Gap per side between tab and socket, on top of kerf compensation. Paint adds about 0.05 mm per coat."><span>Clearance</span><input type="number" class="num" step="0.01" data-set="dovetail.fit"><span class="muted">mm</span></label>
+        <label class="field" title="Arms narrower than this at the seam get a plain butt seam"><span>Min arm width</span><input type="number" class="num" min="5" step="1" data-set="dovetail.minArm"><span class="muted">mm</span></label>
+        <label class="field" title="Rounds the tab's head corners so it seats fully in the laser-rounded socket"><span>Relief radius</span><input type="number" class="num" min="0" step="0.05" data-set="dovetail.relief"><span class="muted">mm</span></label>
+        <button type="button" data-cp="coupon" title="Dovetail pairs at four clearances plus a pin-hole gauge">Test coupon (SVG)</button>
       </section>
 
       <section class="card">

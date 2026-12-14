@@ -17,9 +17,11 @@
     material: { layerThickness: 3, density: 700, kerf: 0.15, bed: { w: 600, h: 500, margin: 8 }, gap: 4 },
     discs: { count: 2, mirrorBack: true },
     layers: [
-      { id: 'face', name: 'Face', rings: [225] },
-      { id: 'back', name: 'Back', rings: [170] },
+      { id: 'face', name: 'Face', rings: [225], joint: 'dovetail' },
+      { id: 'back', name: 'Back', rings: [170], joint: 'butt' },
     ],
+    // dovetail tabs on seams of layers with joint 'dovetail'
+    dovetail: { neck: 0.4, angle: 12, fit: 0.05, minArm: 18, relief: 0.3, wall: 3 },
     pins: { enabled: true, diameter: 3, wall: 3 },
     labels: { back: true },
     res: 0.08, // mm per pixel for piece outlines
@@ -59,27 +61,48 @@
 
   // Paint design ∩ annulus(r0, r1) into a window [x0, y0, w, h] (mm) at px mm/pixel.
   // Returns RGBA data plus the pixel size.
-  function paintBand(design, r0, r1, win, px) {
+  // joints: { add: [pts...] } tab outlines added at the outer seam (r1), { sub: [pts...] }
+  // socket outlines removed at the inner seam (r0).
+  function paintBand(design, r0, r1, win, px, joints) {
     const W = Math.ceil(win.w / px), H = Math.ceil(win.h / px);
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.setTransform(1 / px, 0, 0, 1 / px, -win.x / px, -win.y / px);
+    const toPx = (c) => c.setTransform(1 / px, 0, 0, 1 / px, -win.x / px, -win.y / px);
+    toPx(ctx);
     R.paintDisc(ctx, design, '#000');
+    // region mask: the ring, plus tabs reaching out of it, minus sockets reaching into it
+    const mk = document.createElement('canvas');
+    mk.width = W; mk.height = H;
+    const m = mk.getContext('2d');
+    toPx(m);
+    m.fillStyle = '#000';
+    m.beginPath();
+    m.arc(0, 0, Math.max(r1, 0.001), 0, TAU);
+    if (r0 > 0) m.arc(0, 0, r0, 0, TAU, true);
+    m.fill('evenodd');
+    const polyPath = (list) => {
+      const p = new Path2D();
+      for (const pts of list) { pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); }
+      return p;
+    };
+    if (joints && joints.add && joints.add.length) m.fill(polyPath(joints.add));
+    if (joints && joints.sub && joints.sub.length) {
+      m.globalCompositeOperation = 'destination-out';
+      m.fill(polyPath(joints.sub));
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-in';
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(r1, 0.001), 0, TAU);
-    if (r0 > 0) ctx.arc(0, 0, r0, 0, TAU, true);
-    ctx.fillStyle = '#000';
-    ctx.fill('evenodd');
+    ctx.drawImage(mk, 0, 0);
+    mk.width = mk.height = 1;
     const data = ctx.getImageData(0, 0, W, H).data;
     cv.width = cv.height = 1;
     return { data, W, H };
   }
 
   // Trace design ∩ band inside a window. Returns classified loops (R.classifyLoops).
-  function traceBand(design, r0, r1, win, px) {
-    const { data, W, H } = paintBand(design, r0, r1, win, px);
+  function traceBand(design, r0, r1, win, px, joints) {
+    const { data, W, H } = paintBand(design, r0, r1, win, px, joints);
     const loops = R.marchLoops(data, W, H, win.x, win.y, px)
       .map((l) => G.simplifyClosed(l, px * 0.3))
       .filter((l) => l.length >= 3 && Math.abs(G.polyArea(l)) > px * px * 20);
@@ -139,13 +162,13 @@
     return out;
   };
 
-  // Pin centres (disc space) on a circle of radius r: the middle of every stretch of material
-  // that is wide enough for a pin with `wall` mm of material either side.
-  function pinsOnCircle(sample, r, pinD, wall) {
-    const steps = Math.max(360, Math.ceil((TAU * r) / 0.5));
+  // Stretches of material crossing the circle of radius r: [{ a0, a1, mid, arc }], angles in
+  // radians clockwise from 12 o'clock. Empty for a full ring (rim).
+  function circleIntervals(sample, r) {
+    const steps = Math.max(720, Math.ceil((TAU * r) / 0.25));
     const inside = [];
     for (let k = 0; k < steps; k++) inside.push(sample(rotPt({ x: 0, y: -r }, (k / steps) * TAU)) > 127);
-    if (inside.every(Boolean)) return []; // full ring (rim): handled per piece instead
+    if (inside.every(Boolean) || !inside.some(Boolean)) return [];
     const start = inside.indexOf(false);
     const out = [];
     let runStart = -1;
@@ -153,15 +176,100 @@
       const k = (start + q) % steps;
       if (inside[k] && runStart < 0) runStart = q;
       if (!inside[k] && runStart >= 0) {
-        const len = ((q - runStart) / steps) * TAU * r;
-        if (len >= pinD + 2 * wall) {
-          const mid = (start + (runStart + q - 1) / 2) / steps;
-          out.push(rotPt({ x: 0, y: -r }, mid * TAU));
-        }
+        const a0 = ((start + runStart) / steps) * TAU, a1 = ((start + q) / steps) * TAU;
+        const mid = (a0 + a1) / 2;
+        out.push({ a0, a1, mid: ((mid % TAU) + TAU) % TAU, arc: (a1 - a0) * r });
         runStart = -1;
       }
     }
     return out;
+  }
+
+  // Keep the items of one symmetry sector [0, 2π/K) and copy them round, so every sector gets
+  // exactly the same features (low-resolution sampling would otherwise differ slightly).
+  function symmetric(intervals, K) {
+    return intervals.filter((iv) => iv.mid < TAU / K - 1e-9);
+  }
+  const replicate = (make, K) => {
+    const out = [];
+    for (let k = 0; k < K; k++) out.push(...make((k * TAU) / K));
+    return out;
+  };
+
+  // Pin centres on a circle: the middle of every crossing wide enough for a pin with `wall`
+  // of material either side.
+  function pinsOnCircle(sample, r, pinD, wall, K) {
+    const base = symmetric(circleIntervals(sample, r), K).filter((iv) => iv.arc >= pinD + 2 * wall);
+    return replicate((a) => base.map((iv) => rotPt({ x: 0, y: -r }, iv.mid + a)), K);
+  }
+
+  // Round the corner at pts[i] with radius rr (a short arc replaces the point).
+  function roundCorner(pts, i, rr) {
+    const n = pts.length;
+    const P = pts[i], A = pts[(i - 1 + n) % n], B = pts[(i + 1) % n];
+    const u = G.norm(G.sub(A, P)), v = G.norm(G.sub(B, P));
+    const th = Math.acos(Math.max(-1, Math.min(1, G.dot(u, v))));
+    if (th < 1e-3 || th > Math.PI - 1e-3) return [P];
+    const cut = Math.min(rr / Math.tan(th / 2), G.dist(A, P) / 2, G.dist(B, P) / 2);
+    const t1 = G.add(P, G.mul(u, cut)), t2 = G.add(P, G.mul(v, cut));
+    const arc = [];
+    for (let k = 0; k <= 6; k++) {
+      const t = k / 6, mt = 1 - t;
+      arc.push({ x: mt * mt * t1.x + 2 * mt * t * P.x + t * t * t2.x, y: mt * mt * t1.y + 2 * mt * t * P.y + t * t * t2.y });
+    }
+    return arc;
+  }
+
+  // Dovetail tabs for a seam of radius r: one per arm crossing in the first sector, copied round.
+  // Each tab points outwards along the arm; returns { tabs: [pts], sockets: [pts], skipped }.
+  function dovetailsAt(sample, r, K, dv) {
+    const ivs = symmetric(circleIntervals(sample, r), K);
+    const tabs = [];
+    let skipped = 0;
+    const dirDelta = 6;
+    const near = (list, p) => list.reduce((best, iv) => {
+      const q = rotPt({ x: 0, y: -1 }, iv.mid);
+      const d = G.dist(q, G.norm(p));
+      return !best || d < best.d ? { iv, d } : best;
+    }, null);
+    const inner = circleIntervals(sample, r - dirDelta), outer = circleIntervals(sample, r + dirDelta);
+    for (const iv of ivs) {
+      const m = rotPt({ x: 0, y: -r }, iv.mid);
+      const radial = G.norm(m);
+      // the arm's direction where it crosses the seam
+      let d = radial;
+      const a = near(inner, m), b = near(outer, m);
+      if (a && b && a.d < 0.3 && b.d < 0.3) {
+        const pa = rotPt({ x: 0, y: -(r - dirDelta) }, a.iv.mid), pb = rotPt({ x: 0, y: -(r + dirDelta) }, b.iv.mid);
+        const dd = G.norm(G.sub(pb, pa));
+        if (G.dot(dd, radial) > 0.25) d = dd;
+      }
+      const width = iv.arc * Math.abs(G.dot(d, radial)); // across the arm
+      if (width < dv.minArm) { skipped++; continue; }
+      const tanA = Math.tan((dv.angle * Math.PI) / 180);
+      let n = dv.neck * width;
+      let L = Math.max(5, Math.min(14, 0.9 * n));
+      // keep the socket's walls in the arm piece at least dv.wall thick
+      const maxHead = width - 2 * dv.wall;
+      if (n + 2 * L * tanA > maxHead) {
+        n = Math.max(4, maxHead - 2 * L * tanA);
+        if (n + 2 * L * tanA > maxHead) { skipped++; continue; }
+      }
+      const h = n / 2 + L * tanA;
+      const w = { x: -d.y, y: d.x };
+      const at = (u, v) => ({ x: m.x + d.x * u + w.x * v, y: m.y + d.y * u + w.y * v });
+      // start far enough back that the base sits inside the core
+      let u0 = -1;
+      while (u0 > -25 && (G.len(at(u0, -n / 2)) > r - 0.3 || G.len(at(u0, n / 2)) > r - 0.3)) u0 -= 0.5;
+      let pts = [at(u0, -n / 2), at(0, -n / 2), at(L, -h), at(L, h), at(0, n / 2), at(u0, n / 2)];
+      // relief: round the tab's head corners so it seats in the laser-rounded socket corners
+      const rounded = [];
+      pts.forEach((p, i) => rounded.push(...(i === 2 || i === 3 ? roundCorner(pts, i, dv.relief) : [p])));
+      tabs.push(rounded);
+    }
+    const allTabs = replicate((a) => tabs.map((t) => rotLoop(t, a)), K);
+    const sockets = allTabs.map((t) => offsetLoop(t, dv.fit, true));
+    return { tabs: allTabs, sockets, skipped: skipped * K, count: allTabs.length };
   }
 
   // ---------- main ----------
@@ -204,8 +312,26 @@
         radii.add((lo + hi) / 2);
         radii.add(hi + (hi - lo) / 2);
       }
-      for (const r of radii) if (r < ext) pins.push(...pinsOnCircle(sample, r, plan.pins.diameter, plan.pins.wall));
+      for (const r of radii) if (r < ext) pins.push(...pinsOnCircle(sample, r, plan.pins.diameter, plan.pins.wall, K));
     }
+
+    // Dovetail joints on the seams of layers that use them.
+    const joints = new Map(); // `${layerIndex}:${radius}` -> { tabs, sockets }
+    const dv = plan.dovetail;
+    plan.layers.forEach((layer, li) => {
+      if (layer.joint !== 'dovetail') return;
+      for (const r of layer.rings) {
+        if (!(r > 0 && r < ext)) continue;
+        const j = dovetailsAt(sample, r, K, dv);
+        joints.set(`${li}:${r}`, j);
+        if (!j.count) warnings.push(`${layer.name} seam at r ${r}: no arm is wide enough for a dovetail (minimum ${dv.minArm} mm), so it's a plain butt seam.`);
+        else if (j.skipped) warnings.push(`${layer.name} seam at r ${r}: ${j.skipped} narrow crossing(s) got a plain butt seam instead of a dovetail.`);
+      }
+    });
+    const jointsFor = (li, r0, r1) => {
+      const out = joints.get(`${li}:${r1}`), inn = joints.get(`${li}:${r0}`);
+      return { add: out ? out.tabs : [], sub: inn ? inn.sockets : [] };
+    };
 
     const classes = [];
     plan.layers.forEach((layer, li) => {
@@ -214,8 +340,10 @@
       for (let bi = 0; bi < edges.length - 1; bi++) {
         const r0 = edges[bi], r1 = edges[bi + 1];
         progress(`Splitting ${layer.name} layer, ring ${bi + 1} of ${edges.length - 1}…`);
-        const lowWin = { x: -r1 - 2, y: -r1 - 2, w: 2 * r1 + 4, h: 2 * r1 + 4 };
-        const low = traceBand(design, r0, r1, lowWin, lowPx).filter((l) => l.outer);
+        const bandJoints = jointsFor(li, r0, r1);
+        const tabReach = bandJoints.add.length ? 30 : 0;
+        const lowWin = { x: -r1 - 2 - tabReach, y: -r1 - 2 - tabReach, w: 2 * (r1 + 2 + tabReach), h: 2 * (r1 + 2 + tabReach) };
+        const low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
         if (!low.length) continue;
         // group into classes of rotated copies
         const used = new Set();
@@ -231,7 +359,7 @@
               G.dist(o.c, target) < Math.max(1.5, lowPx * 3));
             if (hit) { used.add(hit); members.push({ loop: hit, angle: (k * TAU) / K }); }
           }
-          classes.push(traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan));
+          classes.push(traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan, bandJoints));
         }
       }
     });
@@ -274,11 +402,11 @@
       if (c.mismatch) warnings.push(`${c.id}: ${c.mismatch}`);
     }
     if (plan.pins.enabled && !pins.length && plan.layers.length > 1) warnings.push('No alignment pins could be placed: the parts are too narrow at the pin radii, or the ring seams are too close together.');
-    return { classes, pins, warnings, sym: K, ext };
+    return { classes, pins, warnings, sym: K, ext, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
   }
 
   // High-resolution outline of one class, from its representative low-res component.
-  function traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan) {
+  function traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan, bandJoints) {
     const b = bbox(rep.pts);
     // a piece that can't fit the bed anyway isn't worth a slow high-resolution trace
     const bed = plan.material.bed, mr = CP.minRect(rep.pts);
@@ -291,7 +419,7 @@
     const span = Math.max(b.w, b.h) + 2 * pad;
     if (span / px > 9000) px = span / 9000; // keep the canvas reasonable
     const win = { x: b.minX - pad, y: b.minY - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
-    const loops = traceBand(design, r0, r1, win, px);
+    const loops = traceBand(design, r0, r1, win, px, bandJoints);
     // the high-res outer loop that matches the low-res component
     const outers = loops.filter((l) => l.outer);
     let best = null, bestScore = Infinity;
@@ -594,6 +722,76 @@
     w(0, 'ENDSEC');
     w(0, 'EOF');
     return out.join('\r\n') + '\r\n';
+  };
+
+  // ---------- test coupon ----------
+  // Trace whatever draw(ctx) paints (in mm) inside a window, at px mm per pixel.
+  function rasterLoops(win, px, draw) {
+    const W = Math.ceil(win.w / px), H = Math.ceil(win.h / px);
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.setTransform(1 / px, 0, 0, 1 / px, -win.x / px, -win.y / px);
+    ctx.fillStyle = '#000';
+    draw(ctx);
+    const data = ctx.getImageData(0, 0, W, H).data;
+    cv.width = cv.height = 1;
+    return R.classifyLoops(R.marchLoops(data, W, H, win.x, win.y, px).map((l) => G.simplifyClosed(l, px * 0.3)).filter((l) => l.length >= 3));
+  }
+
+  // Offset a loop by a signed amount: + grows the material, − shrinks it.
+  const grow = (pts, d) => (d >= 0 ? offsetLoop(pts, d, true) : offsetLoop(pts, -d, false));
+
+  // A strip of dovetail pairs at several clearances plus a pin-hole gauge, to cut once per batch
+  // of ply and pick the fit and kerf that work. Tab size matches a typical arm crossing.
+  CP.couponSVG = (plan) => {
+    const dv = plan.dovetail, kerf2 = (plan.material.kerf || 0) / 2;
+    const fits = [-0.05, 0, 0.05, 0.1];
+    const bw = 30, bh = 24, n = 10, L = 9, gap = 6, rowGap = 8;
+    const tanA = Math.tan((dv.angle * Math.PI) / 180), h = n / 2 + L * tanA, c = bh / 2;
+    const tabAt = (x, y) => {
+      const pts = [[-2, -n / 2], [0, -n / 2], [L, -h], [L, h], [0, n / 2], [-2, n / 2]].map(([u, v]) => ({ x: x + u, y: y + c + v }));
+      const out = [];
+      pts.forEach((p, i) => out.push(...(i === 2 || i === 3 ? roundCorner(pts, i, dv.relief) : [p])));
+      return out;
+    };
+    const poly = (ctx, pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
+    const loops = [], texts = [];
+    const add = (ls) => ls.forEach((l) => loops.push(offsetLoop(l.pts, kerf2, l.outer)));
+    const bx = bw + L + gap;
+    fits.forEach((fit, i) => {
+      const y = i * (bh + rowGap);
+      add(rasterLoops({ x: -1, y: y - 1, w: bw + L + 2, h: bh + 2 }, 0.02, (ctx) => {
+        ctx.fillRect(0, y, bw, bh); poly(ctx, tabAt(bw, y)); ctx.fill();
+      }));
+      add(rasterLoops({ x: bx - 1, y: y - 1, w: bw + 2, h: bh + 2 }, 0.02, (ctx) => {
+        ctx.fillRect(bx, y, bw, bh);
+        ctx.globalCompositeOperation = 'destination-out';
+        poly(ctx, grow(tabAt(bx, y), fit)); ctx.fill();
+      }));
+      texts.push({ x: bw / 2 - 3, y: y + c, text: 'A', size: 5 });
+      texts.push({ x: bx + bw / 2 + 4, y: y + c, text: (fit > 0 ? '+' : '') + fit.toFixed(2), size: 4 });
+    });
+    // pin gauge: holes at the pin size and around it
+    const pinD = plan.pins.diameter, deltas = [-0.1, 0, 0.1, 0.2];
+    const gy = fits.length * (bh + rowGap), gw = deltas.length * 16 + 4, gh = 22;
+    add(rasterLoops({ x: -1, y: gy - 1, w: gw + 2, h: gh + 2 }, 0.02, (ctx) => {
+      ctx.fillRect(0, gy, gw, gh);
+      ctx.globalCompositeOperation = 'destination-out';
+      deltas.forEach((d, i) => { ctx.beginPath(); ctx.arc(10 + i * 16, gy + 8, (pinD + d) / 2, 0, TAU); ctx.fill(); });
+    }));
+    deltas.forEach((d, i) => texts.push({ x: 10 + i * 16, y: gy + 17, text: (d > 0 ? '+' : '') + d.toFixed(1), size: 3 }));
+    const W = Math.ceil(bx + bw + 2), H = Math.ceil(gy + gh + 2);
+    const path = loops.map((pts) => 'M' + pts.map((p) => `${f3(p.x + 1)} ${f3(p.y + 1)}`).join('L') + 'Z').join('');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Dovetail test coupon. Rows: clearance per side ${fits.join(' / ')} mm (tab piece A, socket piece labelled with its clearance).
+     Bottom: pin holes at ${pinD} mm ${deltas.map((d) => (d > 0 ? '+' : '') + d).join(' / ')}. Kerf ${plan.material.kerf} mm, flare ${dv.angle}°, relief ${dv.relief} mm.
+     Red = cut, blue = engrave. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="${W + 2}mm" height="${H + 2}mm" viewBox="0 0 ${W + 2} ${H + 2}">
+  <path d="${path}" fill="none" stroke="#ff0000" stroke-width="0.1"/>
+  ${texts.map((t) => `<text x="${f3(t.x + 1)}" y="${f3(t.y + 1)}" font-size="${t.size}" text-anchor="middle" dominant-baseline="central" font-family="Arial, sans-serif" fill="#0000ff">${t.text}</text>`).join('\n  ')}
+</svg>
+`;
   };
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

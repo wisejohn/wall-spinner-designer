@@ -45,3 +45,4 @@ a.btn:hover { background: #2f3a46; }
   .cp-panel { width: auto; border-right: none; border-bottom: 1px solid var(--border); overflow: visible; }
   .cp-main { overflow: visible; }
 }
+.cp-info { color: var(--accent); }

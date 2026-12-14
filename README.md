@@ -54,11 +54,12 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
 **Cut planner** in the top bar opens `cutplan.html` with the current design (it can also open a `.spinner.json` file or a library entry). It splits each disc into pieces that fit a small laser bed (default 600 × 500 mm of a 2 ft panel), for building spinners up to about 4 ft from two laminated 3 mm layers:
 
 - **Ring seams per layer**, staggered between the face and back layers so the overlap forms a glued lap joint. Pieces that are rotated copies of each other are detected, so every arm piece is identical.
+- **Decorative dovetail joints** on the face layer's seam: one tab per arm crossing, aimed along the arm and sized from its width, with a socket at the chosen clearance and rounded corners so it seats. A **test coupon** (four clearances plus a pin-hole gauge) checks the fit and kerf before the real cut.
 - **Alignment pin holes** through both layers, in the lap band and just past the outer seam.
 - **Kerf compensation**, a fit check against the bed, weight estimates, and **nesting** onto as few panels as possible (pieces keep their grain direction and can turn 180°).
 - **SVG / DXF per sheet** (red = cut, blue = engraved labels on the back layer). The back disc can be cut mirrored.
 
-Plans save as `.cutplan.json`. Decorative dovetail joints, sector seams for rim designs, a balancing worksheet and an assembly guide are the next phases; see [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
+Plans save as `.cutplan.json`. Sector seams for rim designs, engraved labels and grouping, a balancing worksheet and an assembly guide are the next phases; see [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
 
 ### How the cut outline is made
 

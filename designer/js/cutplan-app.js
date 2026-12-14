@@ -54,7 +54,9 @@
     out.discs = Object.assign(CP.defaults().discs, raw.discs || {});
     out.pins = Object.assign(CP.defaults().pins, raw.pins || {});
     out.labels = Object.assign(CP.defaults().labels, raw.labels || {});
+    out.dovetail = Object.assign(CP.defaults().dovetail, raw.dovetail || {});
     if (!Array.isArray(raw.layers) || raw.layers.length < 2) out.layers = CP.defaults().layers;
+    out.layers.forEach((l, i) => { if (!l.joint) l.joint = (CP.defaults().layers[i] || {}).joint || 'butt'; });
     return out;
   }
   function saveSettings() {
@@ -67,6 +69,8 @@
       if (el.type === 'checkbox') el.checked = !!v;
       else if (document.activeElement !== el) el.value = v;
     });
+    $$('[data-joint]').forEach((el) => (el.value = plan.layers[+el.dataset.joint].joint));
+    $('#cp-dovetail').hidden = !plan.layers.some((l) => l.joint === 'dovetail');
     $$('[data-rings]').forEach((el) => {
       const li = +el.dataset.rings;
       if (document.activeElement !== el) el.value = plan.layers[li].rings.join(', ');
@@ -83,6 +87,10 @@
         changed();
       });
     });
+    $$('[data-joint]').forEach((el) => {
+      el.addEventListener('change', () => { plan.layers[+el.dataset.joint].joint = el.value; changed(); });
+    });
+    $('[data-cp="coupon"]').addEventListener('click', () => download(CP.couponSVG(plan), 'dovetail-test-coupon.svg', 'image/svg+xml'));
     $$('[data-rings]').forEach((el) => {
       el.addEventListener('change', () => {
         const rings = el.value.split(/[,;\s]+/).map(parseFloat).filter((r) => r > 0).sort((a, b) => a - b);
@@ -260,8 +268,19 @@
   function renderWarnings() {
     const w = result.warnings.slice();
     if (nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
-    $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') ||
-      '<div class="cp-ok">✓ Every piece fits the bed.</div>';
+    const info = [];
+    const tabs = result.joints.reduce((s, j) => s + j.count, 0);
+    if (tabs) info.push(`${tabs} dovetail(s) per disc, at ${plan.dovetail.fit} mm clearance per side. Cut the test coupon first to check the fit.`);
+    // radial colour: suggest putting the colour change on the visible (face) seam
+    const c = design.colors, face = plan.layers[0].rings[0];
+    if (c.radial && face > 0) {
+      const R0 = design.disc.diameter / 2, at = (c.split / 100) * R0;
+      if (Math.abs(at - face) > 2) info.push(`The radial colour changes at r ${fmt(at)} mm but the face seam is at r ${fmt(face)} mm. Set “Change at” to ${fmt((face / R0) * 100)}% in the designer to paint the core and the arms separately before glue-up.`);
+      else info.push('The radial colour change sits on the face seam, so the core and arms can be painted separately before glue-up.');
+    }
+    $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') +
+      (w.length ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
+      info.map((t) => `<div class="cp-info">ℹ ${CP.esc(t)}</div>`).join('');
   }
 
   function renderPieces() {
