@@ -291,7 +291,7 @@ ${parts.join('\n')}
         html += `<div class="pt-page" style="width:${pw}mm;height:${ph}mm">
   <div class="pt-head" style="left:${margin}mm;top:3mm;width:${aw}mm">
     <span><b>${escapeXml(S.design.name)}</b> — page ${n} of ${total}${total > 1 ? ` (row ${r + 1}, col ${c + 1})` : ''} · print at 100% / actual size · cut 2 (back disc is mounted flipped)</span>
-    <span class="pt-scale"><span style="width:50mm"></span>50 mm</span>
+    <span class="pt-scale"><span style="width:50mm"></span>50 mm (1.97 in)</span>
   </div>
   <svg style="position:absolute;left:${margin}mm;top:${top}mm;width:${aw}mm;height:${ah}mm" viewBox="${vx} ${vy} ${aw} ${ah}" xmlns="http://www.w3.org/2000/svg">
     <rect x="${vx}" y="${vy}" width="${aw}" height="${ah}" fill="none" stroke="#bbb" stroke-width="0.2"/>

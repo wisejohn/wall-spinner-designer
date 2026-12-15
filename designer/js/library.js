@@ -328,10 +328,10 @@
   const specs = (d) => {
     const disc = d.disc || {};
     const parts = [
-      `Ø ${+disc.diameter} mm`,
+      `Ø ${Units.mm(+disc.diameter)}`,
       `${disc.spokes} arm${disc.spokes === 1 ? '' : 's'}`,
-      `${+disc.thickness} mm thick`,
-      `hub Ø ${+disc.hubDiameter}`,
+      `${Units.mm(+disc.thickness)} thick`,
+      `hub Ø ${Units.mm(+disc.hubDiameter)}`,
     ];
     const shapes = d.shapes || [];
     if (shapes.some((s) => s.cut)) parts.push(`${disc.cutouts}× cutouts`);

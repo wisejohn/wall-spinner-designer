@@ -30,23 +30,23 @@
     <aside class="panel cp-panel">
       <section class="card">
         <h2>Material <span class="hint">millimetres</span></h2>
-        <label class="field"><span>Layer thickness</span><input type="number" class="num" min="0.5" step="0.5" data-set="material.layerThickness"><span class="muted">mm</span></label>
-        <label class="field"><span>Kerf</span><input type="number" class="num" min="0" step="0.01" data-set="material.kerf"><span class="muted">mm</span></label>
+        <label class="field"><span>Layer thickness</span><input type="number" class="num" min="0.5" step="0.5" data-set="material.layerThickness" data-mm><span class="in" data-pre="mm · "></span></label>
+        <label class="field"><span>Kerf</span><input type="number" class="num" min="0" step="0.01" data-set="material.kerf" data-mm><span class="in" data-pre="mm · "></span></label>
         <label class="field" title="Density of the ply, for weight estimates"><span>Density</span><input type="number" class="num" min="100" step="10" data-set="material.density"><span class="muted">kg/m³</span></label>
-        <label class="field" title="Cuttable area of one panel"><span>Bed W × H</span><span class="row gap"><input type="number" class="num" min="50" step="1" data-set="material.bed.w"><input type="number" class="num" min="50" step="1" data-set="material.bed.h"></span><span></span></label>
-        <label class="field" title="Keep this far from the panel edge"><span>Margin</span><input type="number" class="num" min="0" step="1" data-set="material.bed.margin"><span class="muted">mm</span></label>
-        <label class="field" title="Space between pieces on a sheet"><span>Gap</span><input type="number" class="num" min="0" step="0.5" data-set="material.gap"><span class="muted">mm</span></label>
+        <label class="field" title="Cuttable area of one panel"><span>Bed W × H</span><span class="row gap"><input type="number" class="num" min="50" step="1" data-set="material.bed.w" data-mm><input type="number" class="num" min="50" step="1" data-set="material.bed.h" data-mm></span><span></span></label>
+        <label class="field" title="Keep this far from the panel edge"><span>Margin</span><input type="number" class="num" min="0" step="1" data-set="material.bed.margin" data-mm><span class="in" data-pre="mm · "></span></label>
+        <label class="field" title="Space between pieces on a sheet"><span>Gap</span><input type="number" class="num" min="0" step="0.5" data-set="material.gap" data-mm><span class="in" data-pre="mm · "></span></label>
       </section>
 
       <section class="card">
         <h2>Layers <span class="hint">viewer side first</span></h2>
         <p class="muted">Ring seams, as radii in mm. Separate several with commas. Stagger the layers so no seam lines up with another: the overlap is the glued lap joint.</p>
-        <label class="field"><span>Face seams</span><input type="text" class="cp-rings" data-rings="0" spellcheck="false"><span class="muted" data-ring-dia="0"></span></label>
-        <label class="field"><span>Back seams</span><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="muted" data-ring-dia="1"></span></label>
+        <label class="field"><span>Face seams</span><span class="mm-box"><input type="text" class="cp-rings" data-rings="0" spellcheck="false"><span class="in" data-ring-in="0"></span></span><span class="muted cp-ring-dia" data-ring-dia="0"></span></label>
+        <label class="field"><span>Back seams</span><span class="mm-box"><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="in" data-ring-in="1"></span></span><span class="muted cp-ring-dia" data-ring-dia="1"></span></label>
         <label class="field"><span>Face joint</span><select data-joint="0"><option value="dovetail">Tabs</option><option value="butt">Plain seam</option></select><span></span></label>
         <label class="field"><span>Back joint</span><select data-joint="1"><option value="butt">Plain seam</option><option value="dovetail">Tabs</option></select><span></span></label>
-        <label class="field" title="0 puts the joint on the seam circle. More sinks a flat-bottomed pad of each arm piece into the core, so the joint line is a straight chord this far inside the seam."><span>Face inset</span><input type="number" class="num" min="0" step="1" data-set="layers.0.inset"><span class="muted">mm</span></label>
-        <label class="field" title="0 puts the joint on the seam circle. More sinks a pad of each arm piece into the core."><span>Back inset</span><input type="number" class="num" min="0" step="1" data-set="layers.1.inset"><span class="muted">mm</span></label>
+        <label class="field" title="0 puts the joint on the seam circle. More sinks a flat-bottomed pad of each arm piece into the core, so the joint line is a straight chord this far inside the seam."><span>Face inset</span><input type="number" class="num" min="0" step="1" data-set="layers.0.inset" data-mm><span class="in" data-pre="mm · "></span></label>
+        <label class="field" title="0 puts the joint on the seam circle. More sinks a pad of each arm piece into the core."><span>Back inset</span><input type="number" class="num" min="0" step="1" data-set="layers.1.inset" data-mm><span class="in" data-pre="mm · "></span></label>
         <label class="field" title="Radial seams, only in ring bands with a piece too big for the bed (a rim, or arms that touch). Auto picks the fewest that fit; the back layer is offset by half a sector."><span>Sector seams</span><select data-set="sectors.mode"><option value="auto">Auto</option><option value="off">Off</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select><span></span></label>
         <label class="field" title="Warn when the arms reach this many times their mean width past the core seam. Calibrate after the first build."><span>Stiffness limit</span><input type="number" class="num" min="1" step="0.5" data-set="stiffness.ratio"><span class="muted">× width</span></label>
 
@@ -58,9 +58,9 @@
         <label class="field"><span>Shape</span><select data-set="dovetail.shape"><option value="dovetail">Dovetail</option><option value="knob">Round knob</option></select><span></span></label>
         <label class="field" title="Neck width as a fraction of the arm's width where it crosses the seam"><span>Neck</span><input type="number" class="num" min="0.2" max="0.7" step="0.05" data-set="dovetail.neck"><span class="muted">× arm</span></label>
         <label class="field" title="How much the sides flare out: about 10–14° (1:5 to 1:4)"><span>Flare</span><input type="number" class="num" min="4" max="25" step="1" data-set="dovetail.angle"><span class="muted">°</span></label>
-        <label class="field" title="Gap per side between tab and socket, on top of kerf compensation. Paint adds about 0.05 mm per coat."><span>Clearance</span><input type="number" class="num" step="0.01" data-set="dovetail.fit"><span class="muted">mm</span></label>
-        <label class="field" title="Arms narrower than this at the seam get a plain butt seam"><span>Min arm width</span><input type="number" class="num" min="5" step="1" data-set="dovetail.minArm"><span class="muted">mm</span></label>
-        <label class="field" title="Rounds the tab's head corners so it seats fully in the laser-rounded socket"><span>Relief radius</span><input type="number" class="num" min="0" step="0.05" data-set="dovetail.relief"><span class="muted">mm</span></label>
+        <label class="field" title="Gap per side between tab and socket, on top of kerf compensation. Paint adds about 0.05 mm (0.002 in) per coat."><span>Clearance</span><input type="number" class="num" step="0.01" data-set="dovetail.fit" data-mm><span class="in" data-pre="mm · "></span></label>
+        <label class="field" title="Arms narrower than this at the seam get a plain butt seam"><span>Min arm width</span><input type="number" class="num" min="5" step="1" data-set="dovetail.minArm" data-mm><span class="in" data-pre="mm · "></span></label>
+        <label class="field" title="Rounds the tab's head corners so it seats fully in the laser-rounded socket"><span>Relief radius</span><input type="number" class="num" min="0" step="0.05" data-set="dovetail.relief" data-mm><span class="in" data-pre="mm · "></span></label>
         <button type="button" data-cp="coupon" title="Dovetail pairs at four clearances plus a pin-hole gauge">Test coupon (SVG)</button>
       </section>
 
@@ -71,16 +71,16 @@
         <label class="check-line" title="Cuts the face layer flipped, glue side up, so its labels end up on the hidden side. The laser's top face then goes on the glue side."><input type="checkbox" data-set="labels.face"> Label the face layer (cut it flipped)</label>
         <label class="field" title="Share between discs: each layer on its own panels. One disc per panel: also keeps each disc apart, e.g. to cut each disc from one batch of ply. Maximum packing: face and back pieces share panels (both layers must be the same stock)."><span>Panels</span><select data-set="nest.group"><option value="layer">Share between discs</option><option value="disc">One disc per panel</option><option value="all">Maximum packing (mix face and back)</option></select><span></span></label>
         <label class="field" title="How far a piece may turn away from its grain-true angle to pack tighter (it may always turn 180°). Larger is slower."><span>Grain tolerance</span><select data-set="nest.grain"><option value="0">0° (grain true)</option><option value="10">±10°</option><option value="20">±20°</option><option value="45">±45°</option></select><span></span></label>
-        <label class="field" title="Finer packs tighter but takes longer"><span>Nesting grid</span><select data-set="nest.grid"><option value="1">1 mm (slow)</option><option value="2">2 mm</option><option value="3">3 mm (fast)</option></select><span></span></label>
-        <label class="field" title="For the laser-time estimate"><span>Cut speed</span><input type="number" class="num" min="1" step="1" data-set="speed.cut"><span class="muted">mm/s</span></label>
-        <label class="field" title="For the laser-time estimate"><span>Engrave speed</span><input type="number" class="num" min="1" step="1" data-set="speed.engrave"><span class="muted">mm/s</span></label>
+        <label class="field" title="Finer packs tighter but takes longer"><span>Nesting grid</span><select data-set="nest.grid"><option value="1">1 mm / 0.04 in (slow)</option><option value="2">2 mm / 0.08 in</option><option value="3">3 mm / 0.12 in (fast)</option></select><span></span></label>
+        <label class="field" title="For the laser-time estimate"><span>Cut speed</span><input type="number" class="num" min="1" step="1" data-set="speed.cut" data-mm="/s"><span class="in" data-pre="mm/s · "></span></label>
+        <label class="field" title="For the laser-time estimate"><span>Engrave speed</span><input type="number" class="num" min="1" step="1" data-set="speed.engrave" data-mm="/s"><span class="in" data-pre="mm/s · "></span></label>
       </section>
 
       <section class="card">
         <h2>Alignment pins</h2>
         <label class="check-line"><input type="checkbox" data-set="pins.enabled"> Pin holes through both layers</label>
-        <label class="field"><span>Pin Ø</span><input type="number" class="num" min="1" step="0.1" data-set="pins.diameter"><span class="muted">mm</span></label>
-        <p class="muted">Pins sit in the lap band between the seams and just past the outer seam, wherever an arm is wide enough. Bamboo skewers or 3 mm rod hold the layers in register while the glue sets.</p>
+        <label class="field"><span>Pin Ø</span><input type="number" class="num" min="1" step="0.1" data-set="pins.diameter" data-mm><span class="in" data-pre="mm · "></span></label>
+        <p class="muted">Pins sit in the lap band between the seams and just past the outer seam, wherever an arm is wide enough. Bamboo skewers or 3 mm (0.12 in) rod hold the layers in register while the glue sets.</p>
       </section>
 
       <section class="card">
@@ -124,6 +124,7 @@
   <div id="toast" class="toast" hidden></div>
 
   <script src="js/geometry.js"></script>
+  <script src="js/units.js"></script>
   <script src="js/state.js"></script>
   <script src="js/render.js"></script>
   <script src="js/cutplan-engine.js"></script>

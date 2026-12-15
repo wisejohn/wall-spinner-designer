@@ -86,8 +86,10 @@
     $$('[data-rings]').forEach((el) => {
       const li = +el.dataset.rings;
       if (document.activeElement !== el) el.value = plan.layers[li].rings.join(', ');
-      $(`[data-ring-dia="${li}"]`).textContent = plan.layers[li].rings.length ? 'Ø ' + plan.layers[li].rings.map((r) => fmt(2 * r)).join(', ') : '';
+      $(`[data-ring-dia="${li}"]`).textContent = plan.layers[li].rings.length ? 'Ø ' + plan.layers[li].rings.map((r) => fmt(2 * r)).join(', ') + `\n${plan.layers[li].rings.map((r) => Units.num(2 * r)).join(', ')} in` : '';
+      $(`[data-ring-in="${li}"]`).textContent = plan.layers[li].rings.length ? `r ${plan.layers[li].rings.map(Units.num).join(', ')} in` : '';
     });
+    Units.refresh();
   }
 
   function bindInputs() {
@@ -420,17 +422,17 @@
     if (nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
     const info = [];
     const tabs = result.joints.reduce((s, j) => s + j.count, 0);
-    if (tabs) info.push(`${tabs} ${plan.dovetail.shape === 'knob' ? 'knob' : 'dovetail'} tab(s) per disc, at ${plan.dovetail.fit} mm clearance per side. Cut the test coupon first to check the fit.`);
+    if (tabs) info.push(`${tabs} ${plan.dovetail.shape === 'knob' ? 'knob' : 'dovetail'} tab(s) per disc, at ${Units.mm(plan.dovetail.fit)} clearance per side. Cut the test coupon first to check the fit.`);
     for (const sc of result.sectors) {
       info.push(`${sc.layer.name} ring ${sc.band}: ${sc.S} sector seams${sc.layerIndex % 2 ? ', offset half a sector from the face' : ''}.` +
-        (sc.hint ? ` Some cross the arms; a ${sc.layer.name.toLowerCase()} seam at about r ${sc.hint} (just inside the rim) would sector only the rim and keep the arms whole.` : ''));
+        (sc.hint ? ` Some cross the arms; a ${sc.layer.name.toLowerCase()} seam at about r ${Units.mm(sc.hint)} (just inside the rim) would sector only the rim and keep the arms whole.` : ''));
     }
     if (plan.nest.group === 'all' && nested.sheets.some((sh) => sh.layer.id === 'mixed') && plan.layers.some((l) => !plan.labels[l.id])) {
       info.push(`Maximum packing puts face and back pieces on the same panels. Turn on labels for ${plan.layers.filter((l) => !plan.labels[l.id]).map((l) => l.name.toLowerCase()).join(' and ')} pieces too, so they can be told apart after cutting.`);
     }
     const st = result.stiffness;
-    if (st && st.rim) info.push(`Rim at r ${Math.round(st.rim)} mm: the arms are braced, so no stiffness check.`);
-    else if (st && st.ratio <= st.limit) info.push(`Arm stiffness OK: reach ${Math.round(st.reach)} mm over mean width ${Math.round(st.width)} mm (ratio ${st.ratio.toFixed(1)}, limit ${st.limit}).`);
+    if (st && st.rim) info.push(`Rim at r ${Units.mm(st.rim, 0)}: the arms are braced, so no stiffness check.`);
+    else if (st && st.ratio <= st.limit) info.push(`Arm stiffness OK: reach ${Units.mm(st.reach, 0)} over mean width ${Units.mm(st.width, 0)} (ratio ${st.ratio.toFixed(1)}, limit ${st.limit}).`);
     $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') +
       (w.length ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
       info.map((t) => `<div class="cp-info">ℹ ${CP.esc(t)}</div>`).join('');
@@ -444,12 +446,13 @@
         <td>${CP.esc(c.name)}</td>
         <td class="n">${c.count} × ${discs}</td>
         <td class="n">${fmt(c.fit.w)} × ${fmt(c.fit.h)}</td>
+        <td class="n">${Units.num(c.fit.w)} × ${Units.num(c.fit.h)}</td>
         <td class="n">${c.fits ? '✓' : '✗'}</td>
         <td class="n">${c.pins.length}</td>
         <td class="n">${fmt(c.area / 100)}</td>
         <td class="n">${fmt(c.mass, 1)}</td>
       </tr>`).join('');
-    $('#cp-pieces').innerHTML = `<thead><tr><th>ID</th><th>Piece</th><th class="n">Qty</th><th class="n">Size mm</th><th class="n">Fits</th><th class="n">Pins</th><th class="n">cm²</th><th class="n">g each</th></tr></thead><tbody>${rows}</tbody>`;
+    $('#cp-pieces').innerHTML = `<thead><tr><th>ID</th><th>Piece</th><th class="n">Qty</th><th class="n">Size mm</th><th class="n">Size in</th><th class="n">Fits</th><th class="n">Pins</th><th class="n">cm²</th><th class="n">g each</th></tr></thead><tbody>${rows}</tbody>`;
     const perDisc = result.classes.reduce((s, c) => s + c.mass * c.count, 0);
     const pieces = result.classes.reduce((s, c) => s + c.count, 0);
     $('#cp-totals').textContent = `${pieces} per disc · ${pieces * discs} in all · about ${fmt(perDisc / 1000, 2)} kg per disc before glue`;
@@ -463,7 +466,7 @@
     const sheets = nested.sheets;
     sheets.forEach((sh) => (sh.stats = CP.sheetStats(sh, plan)));
     const tot = sheets.reduce((a, sh) => ({ cut: a.cut + sh.stats.cut, eng: a.eng + sh.stats.engrave, t: a.t + sh.stats.seconds, u: a.u + sh.utilisation, nl: a.nl + sh.stats.unlabelled }), { cut: 0, eng: 0, t: 0, u: 0, nl: 0 });
-    $('#cp-sheet-totals').textContent = `${sheets.length} panel(s) of ${plan.material.bed.w} × ${plan.material.bed.h} mm`;
+    $('#cp-sheet-totals').textContent = `${sheets.length} panel(s) of ${Units.size(plan.material.bed.w, plan.material.bed.h)}`;
     $('#cp-report').innerHTML = sheets.length ? `
       <span><b>${sheets.length}</b> panels</span>
       <span><b>${Math.round((tot.u / sheets.length) * 100)}%</b> average use</span>

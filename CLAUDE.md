@@ -14,8 +14,9 @@ Check syntax after editing JS with `node --check designer/js/<file>.js`. There's
 
 ## Code structure
 
-- Each `js/*.js` file is an IIFE that hangs its API on a global: `G` (geometry.js), `WS` (state.js: `WS.S` is the live state, plus `presets`, `defaultDesign`, `normalizeDesign`), `R` (render.js), `CutPlan` (cutplan-engine.js). Script order in the HTML matters; see the `<script>` tags at the bottom of each page.
+- Each `js/*.js` file is an IIFE that hangs its API on a global: `G` (geometry.js), `Units` (units.js), `WS` (state.js: `WS.S` is the live state, plus `presets`, `defaultDesign`, `normalizeDesign`), `R` (render.js), `CutPlan` (cutplan-engine.js). Script order in the HTML matters; see the `<script>` tags at the bottom of each page.
 - Coordinates are millimetres, origin at the disc centre, **+y points down**. The master arm is drawn pointing up (-y, 12 o'clock) and repeated `disc.spokes` times. Shapes with `cut: true` are cutouts, repeated `disc.cutouts` times instead.
+- Millimetres are the only stored and typed unit; inches are display only. Put `data-mm` on a new mm number box to give it an inch note, and use `Units.mm()` / `Units.size()` in text.
 - Boolean geometry is **raster-based on purpose**: discs are painted to a canvas (`R.paintDisc`) and traced with marching squares (`R.marchLoops`, `R.classifyLoops`). Don't add a polygon-clipping library; extend the paint/mask step instead.
 - Designs are `.spinner.json` (`format: "wall-spinner-design"`); old files go through `WS.normalizeDesign`, so add defaults there when adding a design field.
 - Colours on a design are cosmetic only; the cut planner ignores them.
