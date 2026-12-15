@@ -17,8 +17,8 @@
     material: { layerThickness: 3, density: 700, kerf: 0.15, bed: { w: 600, h: 500, margin: 8 }, gap: 4 },
     discs: { count: 2, mirrorBack: true },
     layers: [
-      { id: 'face', name: 'Face', rings: [225], joint: 'dovetail' },
-      { id: 'back', name: 'Back', rings: [170], joint: 'butt' },
+      { id: 'face', name: 'Face', rings: [225], joint: 'dovetail', inset: 0, cuts: [] },
+      { id: 'back', name: 'Back', rings: [170], joint: 'butt', inset: 0, cuts: [] },
     ],
     // dovetail tabs on seams of layers with joint 'dovetail'
     // shape: 'dovetail' | 'knob' (a round head on a neck)
@@ -49,6 +49,20 @@
   CP.symmetry = (design) => {
     const N = R.spokes(design);
     return design.shapes.some((s) => s.cut) ? gcd(N, R.cutRepeats(design)) : N;
+  };
+
+  // How far out the cutouts reach (0 if none). Outside this radius the disc repeats once per arm
+  // even when the cutouts' count breaks the full symmetry (5 cutouts with 6 arms, say).
+  CP.cutoutReach = (design) => {
+    let reach = 0;
+    for (const s of design.shapes) {
+      if (!s.cut) continue;
+      for (const n of G.allNodes(s)) {
+        const h = Math.max(n.hi ? Math.hypot(n.hi.x, n.hi.y) : 0, n.ho ? Math.hypot(n.ho.x, n.ho.y) : 0);
+        reach = Math.max(reach, Math.hypot(n.x, n.y) + h + (n.w || 0) / 2);
+      }
+    }
+    return reach;
   };
 
   const rotPt = (p, a) => G.rotate(p, a);
@@ -105,6 +119,20 @@
       if (!o.polys.length) continue;
       m.globalCompositeOperation = o.op === 'sub' ? 'destination-out' : 'source-over';
       m.fill(polyPath(o.polys));
+    }
+    if (joints && joints.cuts && joints.cuts.length) {
+      // drawn cut lines: a thin cut (one pixel at full resolution, so each side loses half a pixel);
+      // the tab's outline is cut at the fit clearance
+      const base = px > 0.2 ? 2 * px : px;
+      m.globalCompositeOperation = 'destination-out';
+      m.strokeStyle = '#000';
+      m.lineCap = 'round'; m.lineJoin = 'round';
+      for (const c of joints.cuts) {
+        m.lineWidth = c.fit ? Math.max(base, joints.fit || 0) : base;
+        m.beginPath();
+        c.pts.forEach((q, i) => (i ? m.lineTo(q.x, q.y) : m.moveTo(q.x, q.y)));
+        m.stroke();
+      }
     }
     if (joints && joints.seams) {
       // sector seams as thin cuts (enough to separate the pieces for finding them)
@@ -288,6 +316,68 @@
     return rounded;
   }
 
+  // A cut line drawn on one arm (disc space): the strokes to cut, copied to every arm, with an
+  // optional tab where the line crosses the arm, pointing away from the centre, and a pin either
+  // side. Returns { strokes: [{ pts, fit }], pins, tab, width }.
+  function drawnCut(sample, cut, K, dv, pinsOn) {
+    let pts = cut.pts.map((p) => ({ x: p.x, y: p.y }));
+    if (pts.length < 2) return null;
+    // stretch the ends a little so a line drawn to the edge cuts right through
+    const ext = (a, b) => G.add(a, G.mul(G.norm(G.sub(a, b)), 2));
+    pts[0] = ext(pts[0], pts[1]);
+    pts[pts.length - 1] = ext(pts[pts.length - 1], pts[pts.length - 2]);
+    const segLen = pts.slice(1).map((p, i) => G.dist(p, pts[i]));
+    const total = segLen.reduce((a, b) => a + b, 0);
+    // halfway along the line
+    let i = 0, acc = 0;
+    while (i < segLen.length - 1 && acc + segLen[i] < total / 2) acc += segLen[i++];
+    const a = pts[i], b = pts[i + 1];
+    const t = G.norm(G.sub(b, a));
+    let c = G.add(a, G.mul(t, total / 2 - acc));
+    let nrm = { x: -t.y, y: t.x };
+    if (G.dot(nrm, c) < 0) nrm = G.mul(nrm, -1); // away from the centre
+    // the stretch of material along the line through c, and its middle
+    const inside = (p) => sample(p) > 127;
+    let lo = 0, hi = 0;
+    while (lo < 400 && inside(G.sub(c, G.mul(t, lo + 0.25)))) lo += 0.25;
+    while (hi < 400 && inside(G.add(c, G.mul(t, hi + 0.25)))) hi += 0.25;
+    const width = lo + hi;
+    const shift = (hi - lo) / 2, uc = G.dot(G.sub(c, a), t) + shift;
+    if (uc > 0 && uc < segLen[i]) c = G.add(a, G.mul(t, uc));
+    const out = { strokes: [], pins: [], tab: false, width };
+    let tabPts = null, L = 0;
+    if (cut.tab !== false && width >= dv.minArm) {
+      const tanA = Math.tan((dv.angle * Math.PI) / 180);
+      let n = dv.neck * width;
+      L = Math.max(5, Math.min(14, 0.9 * n));
+      const knob = dv.shape === 'knob';
+      const headW = (nn) => (knob ? Math.max(nn * 1.6, nn + 4) : nn + 2 * L * tanA);
+      const maxHead = width - 2 * dv.wall;
+      if (headW(n) > maxHead) n = Math.max(4, knob ? Math.min(maxHead / 1.6, maxHead - 4) : maxHead - 2 * L * tanA);
+      if (headW(n) <= maxHead + 1e-9) {
+        const at = (u, v) => G.add(c, G.add(G.mul(nrm, u), G.mul(t, v)));
+        tabPts = makeTab(at, n, L, 0, dv);
+        if (knob) L = Math.max(L, headW(n) + 2);
+      }
+    }
+    if (tabPts) {
+      // the line up to the tab, round the tab, then on
+      const A = tabPts[0], B = tabPts[tabPts.length - 1];
+      const pre = pts.slice(0, i + 1).concat([A]), post = [B].concat(pts.slice(i + 1));
+      out.strokes.push({ pts: pre }, { pts: tabPts, fit: true }, { pts: post });
+      out.tab = true;
+    } else out.strokes.push({ pts });
+    if (pinsOn) {
+      const pinR = pinsOn.diameter / 2, wall = pinsOn.wall;
+      const solid = (p) => inside(p) && Array.from({ length: 8 }, (_, k) => G.add(p, G.mul(rotPt({ x: 0, y: -1 }, (k * TAU) / 8), pinR + wall))).every(inside);
+      for (const p of [G.sub(c, G.mul(nrm, 12)), G.add(c, G.mul(nrm, L + 12))]) if (solid(p)) out.pins.push(p);
+    }
+    // every arm
+    out.strokes = replicate((ang) => out.strokes.map((st) => ({ pts: rotLoop(st.pts, ang), fit: st.fit })), K);
+    out.pins = replicate((ang) => out.pins.map((p) => rotPt(p, ang)), K);
+    return out;
+  }
+
   // Joint features where a seam of radius r crosses each arm (first sector, copied round).
   //  - inset > 0: the arm piece carries a pad sunk into the core, so the joint line is a straight
   //    chord `inset` mm inside the seam circle, with the pad's sides continuing the arm's edges.
@@ -380,6 +470,10 @@
   function splitInner(design, plan, progress) {
     const warnings = [];
     const K = CP.symmetry(design);
+    const N = R.spokes(design);
+    const cutReach = CP.cutoutReach(design);
+    // symmetry to use at radius r: once per arm outside the cutouts
+    const symAt = (r) => (N !== K && r > cutReach + 3 ? N : K);
     const ext = Math.max(design.disc.diameter / 2, R.extent(design)) + 2;
     const sample = designSampler(design, ext);
     const lowPx = Math.max(0.3, (2 * ext) / 2500);
@@ -401,7 +495,7 @@
         radii.add((lo + hi) / 2);
         radii.add(hi + (hi - lo) / 2);
       }
-      for (const r of radii) if (r < ext) pins.push(...pinsOnCircle(sample, r, plan.pins.diameter, plan.pins.wall, K));
+      for (const r of radii) if (r < ext) pins.push(...pinsOnCircle(sample, r, plan.pins.diameter, plan.pins.wall, symAt(r - 6)));
     }
 
     // Dovetail joints on the seams of layers that use them.
@@ -413,7 +507,7 @@
       const rs = layer.rings.filter((r) => r > 0 && r < ext);
       rs.forEach((r, i) => {
         if (inset > 0 && i > 0 && r - inset <= rs[i - 1] + 2) warnings.push(`${layer.name} seam at r ${r}: the ${inset} mm inset reaches past the seam inside it.`);
-        const j = seamJoints(sample, r, K, dv, inset, withTab);
+        const j = seamJoints(sample, r, symAt(r - inset - 20), dv, inset, withTab);
         joints.set(`${li}:${r}`, j);
         const tabName = dv.shape === 'knob' ? 'knob' : 'dovetail';
         if (withTab && !j.count) warnings.push(`${layer.name} seam at r ${r}: no arm is wide enough for a ${tabName} (minimum ${dv.minArm} mm), so it's a plain seam.`);
@@ -422,9 +516,21 @@
       });
     });
     // a band's region: the ops of the seam at its outer edge (core side), then its inner edge (arm side)
+    // cut lines drawn by hand, per layer
+    const drawn = plan.layers.map((layer) => (layer.cuts || []).map((c, ci) => {
+      // a cut drawn on one arm goes on every arm
+      const d = drawnCut(sample, c, N, dv, plan.pins.enabled && plan.layers.length > 1 ? plan.pins : null);
+      if (d && N !== K && Math.min(...c.pts.map((p) => Math.hypot(p.x, p.y))) < cutReach + 2) {
+        warnings.push(`${layer.name} cut ${ci + 1} runs through the cutouts, which don't repeat with the arms, so its copies won't all cut the same shape.`);
+      }
+      if (d && c.tab !== false && !d.tab) warnings.push(`${layer.name} cut ${ci + 1}: the arm is only ${Math.round(d.width)} mm wide along the line, too narrow for a tab (minimum ${dv.minArm} mm), so it's a plain cut.`);
+      if (d) pins.push(...d.pins);
+      return d;
+    }).filter(Boolean));
     const jointsFor = (li, r0, r1) => {
       const out = joints.get(`${li}:${r1}`), inn = joints.get(`${li}:${r0}`);
-      return { ops: [].concat(out ? out.inner : [], inn ? inn.outer : []), reach: out ? 30 : 0 };
+      return { ops: [].concat(out ? out.inner : [], inn ? inn.outer : []), reach: out ? 30 : 0,
+        cuts: drawn[li].flatMap((d) => d.strokes), fit: dv.fit };
     };
 
     // ---- sector seams ----
@@ -531,12 +637,15 @@
           if (used.has(rep)) continue;
           used.add(rep);
           const members = [{ loop: rep, angle: 0 }];
-          for (let k = 1; k < K; k++) {
-            const target = rotPt(rep.c, (k * TAU) / K);
+          // copies repeat once per arm when the piece is clear of the cutouts, else only K times
+          const clear = N !== K && Math.min(...rep.pts.map((p) => Math.hypot(p.x, p.y))) > cutReach + 3;
+          const n = clear ? N : K;
+          for (let k = 1; k < n; k++) {
+            const target = rotPt(rep.c, (k * TAU) / n);
             const hit = low.find((o) => !used.has(o) &&
               Math.abs(Math.abs(o.area) - Math.abs(rep.area)) < Math.max(2, Math.abs(rep.area) * 0.02) &&
               G.dist(o.c, target) < Math.max(1.5, lowPx * 3));
-            if (hit) { used.add(hit); members.push({ loop: hit, angle: (k * TAU) / K }); }
+            if (hit) { used.add(hit); members.push({ loop: hit, angle: (k * TAU) / n }); }
           }
           classes.push(traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan, bandJoints));
         }
@@ -599,8 +708,11 @@
       const key = c.layer.id + c.band;
       layerCount[key] = (layerCount[key] || 0) + 1;
       const letter = String.fromCharCode(64 + layerCount[key]);
-      c.id = `${c.layer.name[0]}${c.band === 0 ? 'C' : c.band}${c.band === 0 && layerCount[key] === 1 ? '' : letter}`;
-      c.name = c.band === 0 ? `${c.layer.name} core` : `${c.layer.name} ring ${c.band} · ${letter}`;
+      // inside the first ring the centre piece is the core; anything else there was split off by a
+      // drawn cut line (an arm piece)
+      const isCore = c.band === 0 && c.count === 1;
+      c.id = `${c.layer.name[0]}${isCore ? 'C' : c.band}${isCore && layerCount[key] === 1 ? '' : letter}`;
+      c.name = isCore ? `${c.layer.name} core` : c.band === 0 ? `${c.layer.name} arm · ${letter}` : `${c.layer.name} ring ${c.band} · ${letter}`;
 
       // pins that fall inside this piece (representative copy), with material all round
       const outer = c.raw.find((l) => l.outer);
@@ -633,7 +745,7 @@
       if (c.fits && (c.fit.h < 25 || c.area < 1500)) warnings.push(`${c.id} (${c.name}) is only ${c.fit.h.toFixed(0)} mm wide: a sliver that's fragile to cut and glue. Move a seam so it doesn't graze the material.`);
     }
     if (plan.pins.enabled && !pins.length && plan.layers.length > 1) warnings.push('No alignment pins could be placed: the parts are too narrow at the pin radii, or the ring seams are too close together.');
-    return { classes, pins, warnings, sym: K, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
+    return { classes, pins, warnings, sym: K, arms: N, cutReach, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
   }
 
   // High-resolution outline of one class, from its representative low-res component.

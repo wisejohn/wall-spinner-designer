@@ -59,6 +59,7 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
 - **Engraved labels**: the piece ID and an arrow to the disc centre, as single-stroke lines on the glue face only (the face layer is cut flipped if you label it).
 - **Sheet report**: panels, average use, cut and engrave length and an estimated laser time. **Download all** saves one ZIP with every sheet as SVG and DXF, a CSV report, the test coupon and the plan.
 - **Inset pad joints** (optional): the arm piece carries a flat-bottomed pad sunk into the core, so the joint line is a straight chord inside the core with the tab hooking up into the pad. Tabs can be dovetails or round knobs.
+- **Drawn cut lines**: draw a cut across one arm on the split view (click points, double-click to finish) and it's copied to every arm, with an optional tab pointing away from the centre and a pin either side. Leave a layer's ring seams empty to split it with drawn cuts alone.
 - **Sector seams** for rims and other bands with pieces too big for the bed: the fewest sectors that fit, at the angles that cut the least material, with the back layer offset by half a sector.
 - **Stiffness warning** when the arms reach far past the core for their width, and an **exploded 3D view** of every piece.
 - **Alignment pin holes** through both layers, in the lap band and just past the outer seam. Rim sectors get pins either side of each seam.

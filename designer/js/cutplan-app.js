@@ -15,6 +15,9 @@
   let result = null, nested = null, instances = [];
   let viewLayer = 0; // layer index, -1 seams, -2 exploded 3D
   let explode = 0.5;
+  let drawing = null; // { layer, pts } while drawing a cut line
+  let hover = null; // pointer position in disc mm
+  let view = null; // { z, W, H } of the split canvas
   let timer = null;
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -64,6 +67,7 @@
     out.layers.forEach((l, i) => {
       if (!l.joint) l.joint = (CP.defaults().layers[i] || {}).joint || 'butt';
       if (!(l.inset >= 0)) l.inset = 0;
+      if (!Array.isArray(l.cuts)) l.cuts = [];
     });
     return out;
   }
@@ -163,7 +167,13 @@
     $('#cp-status').textContent = 'Working…';
     setBusy(true);
     // let the overlay paint before the (blocking) split starts
-    timer = setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(compute)), now ? 30 : 350);
+    timer = setTimeout(() => {
+      // after the next paint, or straight away if the tab is hidden (no frames are drawn then)
+      let done = false;
+      const go = () => { if (!done) { done = true; compute(); } };
+      requestAnimationFrame(() => requestAnimationFrame(go));
+      setTimeout(go, 120);
+    }, now ? 30 : 350);
   }
 
   function setBusy(on) {
@@ -186,7 +196,7 @@
       return;
     }
     setBusy(false);
-    $('#cp-status').textContent = `${result.sym}-fold symmetric · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+    $('#cp-status').textContent = `${result.arms !== result.sym ? `${result.arms} arms, ${result.sym}-fold overall` : `${result.sym}-fold symmetric`} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
     renderAll();
   }
 
@@ -207,7 +217,76 @@
       `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Both layers' seams over the design">Seams</button>` +
       `<button type="button" data-layer="-2" class="${viewLayer === -2 ? 'active' : ''}" title="Every piece, pulled apart in 3D">Exploded</button>`;
     $('#cp-explode-wrap').hidden = viewLayer !== -2;
-    $$('button', seg).forEach((b) => b.addEventListener('click', () => { viewLayer = +b.dataset.layer; renderLayerSeg(); drawSplit(); }));
+    $$('button', seg).forEach((b) => b.addEventListener('click', () => {
+      viewLayer = +b.dataset.layer;
+      if (drawing && viewLayer >= 0) drawing.layer = viewLayer; else if (viewLayer < 0) drawing = null;
+      renderLayerSeg(); drawSplit();
+    }));
+    renderCuts();
+  }
+
+  // ---------- drawn cut lines ----------
+  function renderCuts() {
+    const btn = $('#cp-draw-cut');
+    btn.classList.toggle('active', !!drawing);
+    btn.textContent = drawing ? 'Finish cut' : '✎ Draw cut';
+    const hint = $('#cp-draw-hint');
+    hint.hidden = !drawing;
+    hint.textContent = drawing ? `${plan.layers[drawing.layer].name} layer: click points across one arm · double-click or Enter to finish · Backspace undoes a point · Esc cancels` : '';
+    const li = viewLayer >= 0 ? viewLayer : null;
+    const el = $('#cp-cuts');
+    if (li == null || !plan.layers[li].cuts.length) { el.innerHTML = ''; return; }
+    el.innerHTML = `<span class="muted">${CP.esc(plan.layers[li].name)} cuts:</span> ` + plan.layers[li].cuts.map((c, i) => `
+      <span class="cp-cut-chip">Cut ${i + 1}
+        <label title="A tab across the cut, pointing away from the centre"><input type="checkbox" data-cut-tab="${i}" ${c.tab !== false ? 'checked' : ''}> tab</label>
+        <button type="button" data-cut-del="${i}" title="Delete this cut">✕</button></span>`).join('');
+    $$('[data-cut-tab]', el).forEach((cb) => cb.addEventListener('change', () => { plan.layers[li].cuts[+cb.dataset.cutTab].tab = cb.checked; changed(); }));
+    $$('[data-cut-del]', el).forEach((b) => b.addEventListener('click', () => { plan.layers[li].cuts.splice(+b.dataset.cutDel, 1); renderCuts(); changed(); }));
+  }
+
+  function startDrawing() {
+    if (!result) return;
+    if (viewLayer < 0) { viewLayer = 0; renderLayerSeg(); }
+    drawing = { layer: viewLayer, pts: [] };
+    renderCuts(); drawSplit();
+  }
+  function finishDrawing() {
+    if (!drawing) return;
+    const pts = drawing.pts.filter((p, i, a) => !i || G.dist(p, a[i - 1]) > 0.5);
+    const li = drawing.layer;
+    drawing = null;
+    if (pts.length >= 2) {
+      plan.layers[li].cuts.push({ pts: pts.map((p) => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })), tab: true });
+      changed();
+    }
+    renderCuts(); drawSplit();
+  }
+  function cancelDrawing() { drawing = null; renderCuts(); drawSplit(); }
+  const toDisc = (e) => {
+    const r = $('#cp-canvas').getBoundingClientRect();
+    return view ? { x: (e.clientX - r.left - view.W / 2) / view.z, y: (e.clientY - r.top - view.H / 2) / view.z } : null;
+  };
+
+  // cut lines of the layer on view: the drawn one bold, its copies on the other arms faint
+  function drawCuts(ctx, z) {
+    const li = drawing ? drawing.layer : viewLayer;
+    if (li < 0 || !plan.layers[li]) return;
+    const K = result.arms || result.sym; // drawn cuts repeat once per arm
+    const line = (pts, a) => { ctx.beginPath(); pts.forEach((q, i) => { const p = G.rotate(q, a); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); ctx.stroke(); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const c of plan.layers[li].cuts) {
+      for (let k = 1; k < K; k++) { ctx.strokeStyle = 'rgba(160,0,40,0.35)'; ctx.lineWidth = 1.5 / z; line(c.pts, (k * TAU) / K); }
+      ctx.strokeStyle = '#a00028'; ctx.lineWidth = 2.5 / z; line(c.pts, 0);
+    }
+    if (drawing) {
+      const pts = drawing.pts.concat(hover ? [hover] : []);
+      ctx.strokeStyle = '#a00028'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]);
+      line(pts, 0);
+      ctx.setLineDash([]);
+      for (let k = 1; k < K; k++) { ctx.strokeStyle = 'rgba(160,0,40,0.3)'; ctx.lineWidth = 1.2 / z; line(pts, (k * TAU) / K); }
+      ctx.fillStyle = '#a00028';
+      for (const p of drawing.pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3.5 / z, 0, TAU); ctx.fill(); }
+    }
   }
 
   function drawSplit() {
@@ -223,6 +302,7 @@
     ctx.fillRect(0, 0, cv.width, cv.height);
     if (!result) return;
     const z = (Math.min(W, H) * 0.47) / result.ext;
+    view = { z, W, H };
     const set = () => ctx.setTransform(dpr * z, 0, 0, dpr * z, (dpr * W) / 2, (dpr * H) / 2);
     set();
     const clsIdx = new Map(result.classes.map((c, i) => [c, i]));
@@ -277,6 +357,7 @@
     // pins
     ctx.fillStyle = '#111';
     for (const p of result.pins) { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(plan.pins.diameter / 2, 2.5 / z), 0, TAU); ctx.fill(); }
+    drawCuts(ctx, z);
     // labels
     if (viewLayer >= 0) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -467,6 +548,18 @@
     bindInputs();
     $('#cp-source').addEventListener('change', (e) => useSource(e.target.value));
     $('#cp-explode').addEventListener('input', (e) => { explode = +e.target.value; drawSplit(); });
+    $('#cp-draw-cut').addEventListener('click', () => (drawing ? finishDrawing() : startDrawing()));
+    const cv = $('#cp-canvas');
+    cv.addEventListener('click', (e) => { if (!drawing) return; const p = toDisc(e); if (p) { drawing.pts.push(p); drawSplit(); } });
+    cv.addEventListener('dblclick', (e) => { if (!drawing) return; e.preventDefault(); finishDrawing(); });
+    cv.addEventListener('mousemove', (e) => { if (!drawing) return; hover = toDisc(e); drawSplit(); });
+    cv.addEventListener('mouseleave', () => { if (drawing) { hover = null; drawSplit(); } });
+    window.addEventListener('keydown', (e) => {
+      if (!drawing || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+      if (e.key === 'Escape') { e.preventDefault(); cancelDrawing(); }
+      else if (e.key === 'Enter') { e.preventDefault(); finishDrawing(); }
+      else if (e.key === 'Backspace') { e.preventDefault(); drawing.pts.pop(); drawSplit(); }
+    });
     $('[data-cp="open"]').addEventListener('click', () => $('#cp-file').click());
     $('[data-cp="load-plan"]').addEventListener('click', () => $('#cp-plan-file').click());
     $('[data-cp="save-plan"]').addEventListener('click', savePlan);

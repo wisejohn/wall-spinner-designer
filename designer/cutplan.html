@@ -93,10 +93,15 @@
     <main class="cp-main">
       <section class="cp-view card">
         <h2>Split <span class="hint" id="cp-status"></span></h2>
-        <div class="seg cp-layer-seg" id="cp-layer-seg"></div>
+        <div class="row gap cp-split-tools">
+          <div class="seg cp-layer-seg" id="cp-layer-seg"></div>
+          <button type="button" id="cp-draw-cut" title="Draw a cut line across one arm; it's copied to every arm. Click points, double-click or Enter to finish, Esc to cancel, Backspace to undo a point.">✎ Draw cut</button>
+        </div>
         <div class="cp-canvas-wrap"><canvas id="cp-canvas"></canvas>
+          <div class="cp-draw-hint" id="cp-draw-hint" hidden></div>
           <div class="cp-busy" id="cp-busy" hidden role="status" aria-live="polite"><svg class="cp-busy-icon" viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(0 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(72 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(144 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(216 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(288 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><circle cx="50" cy="50" r="9"/><circle cx="50" cy="50" r="3" class="hole"/></svg><span>Thinking…</span></div>
         </div>
+        <div class="cp-cuts" id="cp-cuts"></div>
         <label class="cp-explode" id="cp-explode-wrap" hidden>Pull apart <input type="range" id="cp-explode" min="0" max="1" step="0.05" value="0.5"></label>
         <div id="cp-warnings" class="cp-warnings"></div>
       </section>
