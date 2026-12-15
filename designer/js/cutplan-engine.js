@@ -1,7 +1,8 @@
 /* Cut planner engine: split a spinner design into pieces that fit a laser bed.
  *
- * Phase 1 of docs/large-spinner-plan.md: ring seams only (butt joints), per-layer ring radii
- * (staggered between layers), alignment pins, kerf compensation, fit check and shelf nesting.
+ * See docs/large-spinner-plan.md. Per-layer ring seams (staggered between layers), sector
+ * seams, drawn cut lines, dovetail / knob / inset-pad joints, alignment pins, kerf
+ * compensation, fit and stiffness checks, raster nesting, engraved labels, SVG / DXF / ZIP.
  *
  * Everything is raster-based like the designer's own cut outline: a band of the disc is
  * painted with R.paintDisc, masked to the ring, and traced with marching squares. Pieces that

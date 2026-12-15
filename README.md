@@ -36,6 +36,7 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
   
   A speed-profile graph shows where you are in the cycle.
 - **Connectivity check**: the status bar warns when arms don't connect to the hub, because those pieces would fall out when cut.
+- **Design library** (`Ctrl+Shift+L`): keeps named designs in the browser with thumbnails. Save, overwrite, rename, duplicate and delete them, open one into the editor or the cut planner, and export or import the whole library (or single entries) as JSON. The trace image is only stored when **Save in file** is ticked, because images are large.
 - **Save and open**: saves designs as `.spinner.json` files. Open them again, or drag one onto the window. The app also autosaves in the browser and has undo and redo.
 
 ## Export
@@ -77,18 +78,35 @@ So the exported file always matches what you see on screen, with no polygon-bool
 ## Layout
 
 ```
-designer/
-  index.html
-  css/app.css
-  js/geometry.js   vectors, Béziers, stroke→outline, simplification
-  js/earcut.js     polygon triangulation for STL
-  js/state.js      design model, presets, undo/redo, autosave
-  js/render.js     disc painting + cut-outline tracing
-  js/reference.js  trace image: load, align, draw
-  js/editor.js     editor canvas and drawing tools
-  js/preview.js    counter-rotation animation
-  js/export.js     SVG / DXF / STL / SCAD / PNG / print template
-  js/ui.js         panels, shortcuts, boot
-testapps/          earlier experiments
-inspiration/       reference images (kept local, not in the repo)
+designer/                 the app (this folder is what GitHub Pages serves)
+  index.html              designer page
+  cutplan.html            cut planner page
+  css/app.css             designer styles
+  css/library.css         library dialog
+  css/cutplan.css         cut planner styles
+  js/geometry.js          vectors, Béziers, stroke→outline, simplification
+  js/earcut.js            polygon triangulation for STL
+  js/state.js             design model, presets, undo/redo, autosave
+  js/render.js            disc painting + cut-outline tracing (shared with the planner)
+  js/reference.js         trace image: load, align, draw
+  js/editor.js            editor canvas and drawing tools
+  js/paint.js             paint mode: bitmap brush/eraser, traced back to shapes
+  js/preview.js           counter-rotation animation
+  js/export.js            SVG / DXF / STL / SCAD / PNG / print template
+  js/ui.js                panels, shortcuts, boot
+  js/library.js           design library dialog
+  js/cutplan-engine.js    planner: split, joints, kerf, nesting, labels, SVG/DXF/ZIP
+  js/cutplan-app.js       planner page UI
+docs/large-spinner-plan.md  design notes and phase history for the cut planner
+testapps/                 earlier experiments, not used by the app
+untitled-spinner.*, tranquil.*  sample exports
+documents/, inspiration/  personal files and reference images (git-ignored)
 ```
+
+## Deploying
+
+Pushing to `main` with changes under `designer/` runs `.github/workflows/pages.yml`, which publishes the `designer/` folder to GitHub Pages.
+
+## Browser storage
+
+Everything stays in the browser's `localStorage` under keys starting `wall-spinner-designer:` (`autosave`, `library`, `library-current`, `reference`, `collapsed-cards`, `cutplan-design`, `cutplan-settings`). Clear them to reset the app.
