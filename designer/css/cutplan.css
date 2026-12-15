@@ -9,9 +9,11 @@ a.btn:hover { background: #2f3a46; }
 #cp-source { max-width: 220px; }
 
 .cp-app { flex: 1; display: flex; min-height: 0; }
-.cp-panel { order: -1; border-left: none; border-right: 1px solid var(--border); }
+.cp-panel { order: -1; width: 350px; border-left: none; border-right: 1px solid var(--border); }
 .cp-panel .field { grid-template-columns: 110px 1fr auto; }
 .cp-panel .field input[type="text"] { width: 100%; }
+.cp-panel .mm-box .in { white-space: normal; }
+.cp-ring-dia { white-space: pre-line; text-align: right; }
 .cp-panel p.muted { margin: 0; }
 
 .cp-main { flex: 1; min-width: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }

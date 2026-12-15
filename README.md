@@ -85,6 +85,7 @@ designer/                 the app (this folder is what GitHub Pages serves)
   css/library.css         library dialog
   css/cutplan.css         cut planner styles
   js/geometry.js          vectors, Béziers, stroke→outline, simplification
+  js/units.js             inch readouts beside the millimetres (shared with the planner)
   js/earcut.js            polygon triangulation for STL
   js/state.js             design model, presets, undo/redo, autosave
   js/render.js            disc painting + cut-outline tracing (shared with the planner)

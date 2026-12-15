@@ -34,7 +34,7 @@
     $$('[data-anim]').forEach((el) => writeInput(el, S.anim[el.dataset.anim]));
     $$('[data-view]').forEach((el) => writeInput(el, S.view[el.dataset.view]));
     $$('[data-toolopt]').forEach((el) => writeInput(el, S.tools[el.dataset.toolopt]));
-    const outText = (o, v) => (o.textContent = o.hasAttribute('data-pct') ? Math.round(v * 100) + '%' : fmt(v) + (o.dataset.unit || ''));
+    const outText = (o, v) => (o.textContent = o.hasAttribute('data-mm') ? `${fmt(v)} mm\n${Units.inch(v)}` : o.hasAttribute('data-pct') ? Math.round(v * 100) + '%' : fmt(v) + (o.dataset.unit || ''));
     $$('output[data-out]').forEach((o) => {
       const [scope, ...rest] = o.dataset.out.split('.');
       outText(o, getPath({ anim: S.anim, tools: S.tools, view: S.view, design: S.design }[scope], rest.join('.')));
@@ -46,11 +46,12 @@
       $$('output[data-refout]').forEach((o) => outText(o, S.ref[o.dataset.refout]));
     }
     $('#design-name').value === S.design.name || document.activeElement === $('#design-name') || ($('#design-name').value = S.design.name);
-    $('#dia-inch').textContent = (S.design.disc.diameter / 25.4).toFixed(2) + ' in';
+    $('#dia-inch').textContent = Units.inch(S.design.disc.diameter);
     $$('#mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === S.anim.mode));
     $$('[data-modes]').forEach((el) => (el.style.display = el.dataset.modes.split(' ').includes(S.anim.mode) ? '' : 'none'));
     $('[data-action="undo"]').disabled = !WS.canUndo();
     $('[data-action="redo"]').disabled = !WS.canRedo();
+    Units.refresh();
   }
 
   function bindInputs() {
@@ -180,8 +181,8 @@
       <label class="field"><span>Ends</span><select id="sp-cap">
         ${['round', 'butt', 'square'].map((c) => `<option value="${c}" ${s.cap === c ? 'selected' : ''}>${c}</option>`).join('')}
       </select></label>
-      <label class="field"><span>All widths</span><input type="number" id="sp-wall" step="0.5" min="0.5" class="num" value="${fmt(avgW)}"><button type="button" id="sp-wall-btn">Set</button></label>
-      <label class="field"><span>Taper start→end</span><span class="row gap"><input type="number" id="sp-t0" step="0.5" min="0.5" class="num" value="${fmt(s.nodes[0].w)}"><input type="number" id="sp-t1" step="0.5" min="0.5" class="num" value="${fmt(s.nodes[s.nodes.length - 1].w)}"></span><button type="button" id="sp-taper">Apply</button></label>
+      <label class="field"><span>All widths</span><input type="number" data-mm id="sp-wall" step="0.5" min="0.5" class="num" value="${fmt(avgW)}"><button type="button" id="sp-wall-btn">Set</button></label>
+      <label class="field"><span>Taper start→end</span><span class="row gap"><input type="number" data-mm id="sp-t0" step="0.5" min="0.5" class="num" value="${fmt(s.nodes[0].w)}"><input type="number" data-mm id="sp-t1" step="0.5" min="0.5" class="num" value="${fmt(s.nodes[s.nodes.length - 1].w)}"></span><button type="button" id="sp-taper">Apply</button></label>
       ` : ''}
       <div class="btn-grid">
         <button type="button" data-sa="rotl" title="Rotate part 5° anticlockwise about the centre">⟲ 5°</button>
@@ -197,11 +198,12 @@
       ${n ? `
       <div class="node-box">
         <div class="muted">Node ${S.sel.node + 1} — ${n.smooth ? 'smooth' : n.hi || n.ho ? 'corner' : 'sharp'}</div>
-        <label class="field"><span>X / Y</span><span class="row gap"><input type="number" id="sn-x" step="0.5" class="num" value="${fmt(n.x)}"><input type="number" id="sn-y" step="0.5" class="num" value="${fmt(n.y)}"></span><span></span></label>
-        ${isStroke ? `<label class="field"><span>Width</span><input type="range" id="sn-wr" min="0.5" max="120" step="0.5" value="${n.w}"><input type="number" id="sn-w" min="0.5" step="0.5" class="num" value="${fmt(n.w)}"></label>` : ''}
+        <label class="field"><span>X / Y</span><span class="row gap"><input type="number" data-mm id="sn-x" step="0.5" class="num" value="${fmt(n.x)}"><input type="number" data-mm id="sn-y" step="0.5" class="num" value="${fmt(n.y)}"></span><span></span></label>
+        ${isStroke ? `<label class="field"><span>Width</span><input type="range" id="sn-wr" min="0.5" max="120" step="0.5" value="${n.w}"><input type="number" data-mm id="sn-w" min="0.5" step="0.5" class="num" value="${fmt(n.w)}"></label>` : ''}
         <div class="row gap"><button type="button" id="sn-type" class="grow">Cycle type</button><button type="button" id="sn-del" class="grow">Delete node</button></div>
       </div>` : '<div class="muted">Click a node to edit it. Double-click the curve to add one.</div>'}
     `;
+    Units.refresh(body);
     const on = (id, ev, fn) => { const el = $('#' + id, body); if (el) el.addEventListener(ev, fn); };
     on('sp-mirror', 'change', (e) => { s.mirror = e.target.checked; WS.changed(true); });
     on('sp-cut', 'change', (e) => { s.cut = e.target.checked; WS.changed(true); renderSelection(); });
@@ -395,7 +397,7 @@
     const hints = {
       select: '',
       pen: 'Pen: click = corner, drag = curve · click the first point to close an outline · Enter / double-click finishes an open stroke · Esc cancels',
-      brush: `Brush: drag to paint a stroke arm (${S.tools.brushWidth} mm wide). Pen pressure is used if available.`,
+      brush: `Brush: drag to paint a stroke arm ${Units.mm(S.tools.brushWidth)} wide. Pen pressure is used if available.`,
       lasso: 'Outline: drag to draw a closed filled shape',
       pan: 'Pan: drag to move the view · scroll to zoom',
       'ref-centre': 'Click the centre of the hub in the image — it will move to the disc centre (Esc cancels)',
@@ -462,7 +464,7 @@
     const r = Math.hypot(w.x, w.y);
     let th = (Math.atan2(w.x, -w.y) * 180) / Math.PI;
     if (th < 0) th += 360;
-    $('#st-cursor').textContent = `x ${w.x.toFixed(1)}  y ${(-w.y).toFixed(1)} mm · r ${r.toFixed(1)} · θ ${th.toFixed(1)}°`;
+    $('#st-cursor').textContent = `x ${w.x.toFixed(1)}  y ${(-w.y).toFixed(1)} mm (${(w.x / 25.4).toFixed(2)}, ${(-w.y / 25.4).toFixed(2)} in) · r ${r.toFixed(1)} mm (${(r / 25.4).toFixed(2)} in) · θ ${th.toFixed(1)}°`;
     $('#st-zoom').textContent = `${(S.view.zoom * 100).toFixed(0)}%`;
   }
   function updatePieces(info) {

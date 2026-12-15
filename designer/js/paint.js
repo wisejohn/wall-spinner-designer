@@ -486,11 +486,11 @@
     if (!P.active) return;
     bar.querySelectorAll('[data-pm]').forEach((b) => b.classList.toggle('active', b.dataset.pm === opts.mode));
     $('#pb-size').value = opts.size;
-    $('#pb-size-out').textContent = opts.size + ' mm';
+    $('#pb-size-out').textContent = Units.mm(opts.size);
     $('#pb-mirror').checked = opts.mirror;
     $('#pb-outline').checked = opts.showOutline;
     $('#pb-tol').value = opts.tol;
-    $('#pb-tol-out').textContent = opts.tol + ' mm';
+    $('#pb-tol-out').textContent = Units.mm(opts.tol);
     $('#pb-undo').disabled = !undoStack.length;
     $('#pb-redo').disabled = !redoStack.length;
     $('#pb-nodes').textContent = outline && opts.showOutline ? `${outline.nodes} nodes` : '';

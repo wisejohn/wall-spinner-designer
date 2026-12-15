@@ -507,13 +507,13 @@
       if (!withTab && !(inset > 0)) return;
       const rs = layer.rings.filter((r) => r > 0 && r < ext);
       rs.forEach((r, i) => {
-        if (inset > 0 && i > 0 && r - inset <= rs[i - 1] + 2) warnings.push(`${layer.name} seam at r ${r}: the ${inset} mm inset reaches past the seam inside it.`);
+        if (inset > 0 && i > 0 && r - inset <= rs[i - 1] + 2) warnings.push(`${layer.name} seam at r ${Units.mm(r)}: the ${Units.mm(inset)} inset reaches past the seam inside it.`);
         const j = seamJoints(sample, r, symAt(r - inset - 20), dv, inset, withTab);
         joints.set(`${li}:${r}`, j);
         const tabName = dv.shape === 'knob' ? 'knob' : 'dovetail';
-        if (withTab && !j.count) warnings.push(`${layer.name} seam at r ${r}: no arm is wide enough for a ${tabName} (minimum ${dv.minArm} mm), so it's a plain seam.`);
-        else if (j.skipped) warnings.push(`${layer.name} seam at r ${r}: ${j.skipped} narrow crossing(s) got a plain seam instead of a ${tabName}.`);
-        if (j.thin) warnings.push(`${layer.name} seam at r ${r}: the ${inset} mm inset leaves less than ${dv.wall} mm of the core behind ${j.thin} pad(s). Reduce the inset or move the seam out.`);
+        if (withTab && !j.count) warnings.push(`${layer.name} seam at r ${Units.mm(r)}: no arm is wide enough for a ${tabName} (minimum ${Units.mm(dv.minArm)}), so it's a plain seam.`);
+        else if (j.skipped) warnings.push(`${layer.name} seam at r ${Units.mm(r)}: ${j.skipped} narrow crossing(s) got a plain seam instead of a ${tabName}.`);
+        if (j.thin) warnings.push(`${layer.name} seam at r ${Units.mm(r)}: the ${Units.mm(inset)} inset leaves less than ${Units.mm(dv.wall)} of the core behind ${j.thin} pad(s). Reduce the inset or move the seam out.`);
       });
     });
     // a band's region: the ops of the seam at its outer edge (core side), then its inner edge (arm side)
@@ -524,7 +524,7 @@
       if (d && N !== K && Math.min(...c.pts.map((p) => Math.hypot(p.x, p.y))) < cutReach + 2) {
         warnings.push(`${layer.name} cut ${ci + 1} runs through the cutouts, which don't repeat with the arms, so its copies won't all cut the same shape.`);
       }
-      if (d && c.tab !== false && !d.tab) warnings.push(`${layer.name} cut ${ci + 1}: the arm is only ${Math.round(d.width)} mm wide along the line, too narrow for a tab (minimum ${dv.minArm} mm), so it's a plain cut.`);
+      if (d && c.tab !== false && !d.tab) warnings.push(`${layer.name} cut ${ci + 1}: the arm is only ${Units.mm(d.width, 0)} wide along the line, too narrow for a tab (minimum ${Units.mm(dv.minArm)}), so it's a plain cut.`);
       if (d) pins.push(...d.pins);
       return d;
     }).filter(Boolean));
@@ -698,7 +698,7 @@
         const width = sumW / nW, ratio = reach / Math.max(1, width);
         stiffness = { reach, width, ratio, limit: plan.stiffness.ratio };
         if (ratio > plan.stiffness.ratio) {
-          warnings.push(`Arms reach ${Math.round(reach)} mm past the core seam and average ${Math.round(width)} mm wide (ratio ${ratio.toFixed(1)}, limit ${plan.stiffness.ratio}). A ${plan.layers.length * m.layerThickness} mm laminate may flutter or warp: try wider or more arms, a rim, or less sweep.`);
+          warnings.push(`Arms reach ${Units.mm(reach, 0)} past the core seam and average ${Units.mm(width, 0)} wide (ratio ${ratio.toFixed(1)}, limit ${plan.stiffness.ratio}). A ${Units.mm(plan.layers.length * m.layerThickness)} laminate may flutter or warp: try wider or more arms, a rim, or less sweep.`);
         }
       } else if (rimAt) stiffness = { rim: rimAt };
     }
@@ -739,11 +739,11 @@
       const uw = m.bed.w - 2 * m.bed.margin, uh = m.bed.h - 2 * m.bed.margin;
       c.fits = c.fit.w <= uw && c.fit.h <= uh;
       if (!c.fits) {
-        warnings.push(`${c.id} (${c.name}) is ${c.fit.w.toFixed(0)} × ${c.fit.h.toFixed(0)} mm and doesn't fit the ${uw} × ${uh} mm usable bed. ` +
+        warnings.push(`${c.id} (${c.name}) is ${Units.size(c.fit.w, c.fit.h, 0)} and doesn't fit the ${Units.size(uw, uh)} usable bed. ` +
           (c.band === 0 ? 'Move this layer’s core ring inwards.' : sectorCfg.mode === 'auto' ? 'Add another ring seam further out.' : 'Set sector seams to Auto, or add another ring seam further out.'));
       }
       if (c.mismatch) warnings.push(`${c.id}: ${c.mismatch}`);
-      if (c.fits && (c.fit.h < 25 || c.area < 1500)) warnings.push(`${c.id} (${c.name}) is only ${c.fit.h.toFixed(0)} mm wide: a sliver that's fragile to cut and glue. Move a seam so it doesn't graze the material.`);
+      if (c.fits && (c.fit.h < 25 || c.area < 1500)) warnings.push(`${c.id} (${c.name}) is only ${Units.mm(c.fit.h, 0)} wide: a sliver that's fragile to cut and glue. Move a seam so it doesn't graze the material.`);
     }
     if (plan.pins.enabled && !pins.length && plan.layers.length > 1) warnings.push('No alignment pins could be placed: the parts are too narrow at the pin radii, or the ring seams are too close together.');
     return { classes, pins, warnings, sym: K, arms: N, cutReach, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
