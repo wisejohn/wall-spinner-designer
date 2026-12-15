@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cut Planner · Wall Spinner Designer</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/cutplan.css" />
+</head>
+<body class="cp">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" stroke-dasharray="2 2"/><path d="M12 3v4.5M12 16.5V21M3 12h4.5M16.5 12H21"/></g></svg>
+      <span>Cut Planner</span>
+    </div>
+    <span id="cp-design-name" class="cp-design"></span>
+    <div class="top-actions">
+      <a class="btn" href="index.html" title="Back to the designer">← Designer</a>
+      <select id="cp-source" title="Pick a design: the one in the designer, or one from your library"></select>
+      <button data-cp="open" title="Open a .spinner.json design file">Open design…</button>
+      <span class="sep"></span>
+      <button data-cp="save-plan" title="Save these settings with the design as a .cutplan.json file">Save plan</button>
+      <button data-cp="load-plan" title="Open a .cutplan.json file">Load plan…</button>
+      <span class="sep"></span>
+      <button data-cp="export-all" class="primary" title="One ZIP: every sheet as SVG and DXF, a sheet report (CSV), the test coupon and the plan">Download all (ZIP)</button>
+    </div>
+  </header>
+
+  <div class="cp-app">
+    <aside class="panel cp-panel">
+      <section class="card">
+        <h2>Material <span class="hint">millimetres</span></h2>
+        <label class="field"><span>Layer thickness</span><input type="number" class="num" min="0.5" step="0.5" data-set="material.layerThickness"><span class="muted">mm</span></label>
+        <label class="field"><span>Kerf</span><input type="number" class="num" min="0" step="0.01" data-set="material.kerf"><span class="muted">mm</span></label>
+        <label class="field" title="Density of the ply, for weight estimates"><span>Density</span><input type="number" class="num" min="100" step="10" data-set="material.density"><span class="muted">kg/m³</span></label>
+        <label class="field" title="Cuttable area of one panel"><span>Bed W × H</span><span class="row gap"><input type="number" class="num" min="50" step="1" data-set="material.bed.w"><input type="number" class="num" min="50" step="1" data-set="material.bed.h"></span><span></span></label>
+        <label class="field" title="Keep this far from the panel edge"><span>Margin</span><input type="number" class="num" min="0" step="1" data-set="material.bed.margin"><span class="muted">mm</span></label>
+        <label class="field" title="Space between pieces on a sheet"><span>Gap</span><input type="number" class="num" min="0" step="0.5" data-set="material.gap"><span class="muted">mm</span></label>
+      </section>
+
+      <section class="card">
+        <h2>Layers <span class="hint">viewer side first</span></h2>
+        <p class="muted">Ring seams, as radii in mm. Separate several with commas. Stagger the layers so no seam lines up with another: the overlap is the glued lap joint.</p>
+        <label class="field"><span>Face seams</span><input type="text" class="cp-rings" data-rings="0" spellcheck="false"><span class="muted" data-ring-dia="0"></span></label>
+        <label class="field"><span>Back seams</span><input type="text" class="cp-rings" data-rings="1" spellcheck="false"><span class="muted" data-ring-dia="1"></span></label>
+        <label class="field"><span>Face joint</span><select data-joint="0"><option value="dovetail">Tabs</option><option value="butt">Plain seam</option></select><span></span></label>
+        <label class="field"><span>Back joint</span><select data-joint="1"><option value="butt">Plain seam</option><option value="dovetail">Tabs</option></select><span></span></label>
+        <label class="field" title="0 puts the joint on the seam circle. More sinks a flat-bottomed pad of each arm piece into the core, so the joint line is a straight chord this far inside the seam."><span>Face inset</span><input type="number" class="num" min="0" step="1" data-set="layers.0.inset"><span class="muted">mm</span></label>
+        <label class="field" title="0 puts the joint on the seam circle. More sinks a pad of each arm piece into the core."><span>Back inset</span><input type="number" class="num" min="0" step="1" data-set="layers.1.inset"><span class="muted">mm</span></label>
+        <label class="field" title="Radial seams, only in ring bands with a piece too big for the bed (a rim, or arms that touch). Auto picks the fewest that fit; the back layer is offset by half a sector."><span>Sector seams</span><select data-set="sectors.mode"><option value="auto">Auto</option><option value="off">Off</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select><span></span></label>
+        <label class="field" title="Warn when the arms reach this many times their mean width past the core seam. Calibrate after the first build."><span>Stiffness limit</span><input type="number" class="num" min="1" step="0.5" data-set="stiffness.ratio"><span class="muted">× width</span></label>
+
+      </section>
+
+      <section class="card" id="cp-dovetail">
+        <h2>Joint tabs</h2>
+        <p class="muted">One tab per arm crossing, pointing out from the core into the arm piece, so the arm hooks on before the glue sets.</p>
+        <label class="field"><span>Shape</span><select data-set="dovetail.shape"><option value="dovetail">Dovetail</option><option value="knob">Round knob</option></select><span></span></label>
+        <label class="field" title="Neck width as a fraction of the arm's width where it crosses the seam"><span>Neck</span><input type="number" class="num" min="0.2" max="0.7" step="0.05" data-set="dovetail.neck"><span class="muted">× arm</span></label>
+        <label class="field" title="How much the sides flare out: about 10–14° (1:5 to 1:4)"><span>Flare</span><input type="number" class="num" min="4" max="25" step="1" data-set="dovetail.angle"><span class="muted">°</span></label>
+        <label class="field" title="Gap per side between tab and socket, on top of kerf compensation. Paint adds about 0.05 mm per coat."><span>Clearance</span><input type="number" class="num" step="0.01" data-set="dovetail.fit"><span class="muted">mm</span></label>
+        <label class="field" title="Arms narrower than this at the seam get a plain butt seam"><span>Min arm width</span><input type="number" class="num" min="5" step="1" data-set="dovetail.minArm"><span class="muted">mm</span></label>
+        <label class="field" title="Rounds the tab's head corners so it seats fully in the laser-rounded socket"><span>Relief radius</span><input type="number" class="num" min="0" step="0.05" data-set="dovetail.relief"><span class="muted">mm</span></label>
+        <button type="button" data-cp="coupon" title="Dovetail pairs at four clearances plus a pin-hole gauge">Test coupon (SVG)</button>
+      </section>
+
+      <section class="card">
+        <h2>Labels &amp; nesting</h2>
+        <p class="muted">Labels are the piece ID and an arrow to the disc centre, engraved as single lines on the glue face only.</p>
+        <label class="check-line" title="The back layer is cut glue side up, so its labels never show"><input type="checkbox" data-set="labels.back"> Label the back layer</label>
+        <label class="check-line" title="Cuts the face layer flipped, glue side up, so its labels end up on the hidden side. The laser's top face then goes on the glue side."><input type="checkbox" data-set="labels.face"> Label the face layer (cut it flipped)</label>
+        <label class="field" title="Share between discs: each layer on its own panels. One disc per panel: also keeps each disc apart, e.g. to cut each disc from one batch of ply. Maximum packing: face and back pieces share panels (both layers must be the same stock)."><span>Panels</span><select data-set="nest.group"><option value="layer">Share between discs</option><option value="disc">One disc per panel</option><option value="all">Maximum packing (mix face and back)</option></select><span></span></label>
+        <label class="field" title="How far a piece may turn away from its grain-true angle to pack tighter (it may always turn 180°). Larger is slower."><span>Grain tolerance</span><select data-set="nest.grain"><option value="0">0° (grain true)</option><option value="10">±10°</option><option value="20">±20°</option><option value="45">±45°</option></select><span></span></label>
+        <label class="field" title="Finer packs tighter but takes longer"><span>Nesting grid</span><select data-set="nest.grid"><option value="1">1 mm (slow)</option><option value="2">2 mm</option><option value="3">3 mm (fast)</option></select><span></span></label>
+        <label class="field" title="For the laser-time estimate"><span>Cut speed</span><input type="number" class="num" min="1" step="1" data-set="speed.cut"><span class="muted">mm/s</span></label>
+        <label class="field" title="For the laser-time estimate"><span>Engrave speed</span><input type="number" class="num" min="1" step="1" data-set="speed.engrave"><span class="muted">mm/s</span></label>
+      </section>
+
+      <section class="card">
+        <h2>Alignment pins</h2>
+        <label class="check-line"><input type="checkbox" data-set="pins.enabled"> Pin holes through both layers</label>
+        <label class="field"><span>Pin Ø</span><input type="number" class="num" min="1" step="0.1" data-set="pins.diameter"><span class="muted">mm</span></label>
+        <p class="muted">Pins sit in the lap band between the seams and just past the outer seam, wherever an arm is wide enough. Bamboo skewers or 3 mm rod hold the layers in register while the glue sets.</p>
+      </section>
+
+      <section class="card">
+        <h2>Discs</h2>
+        <label class="field"><span>Discs</span><select data-set="discs.count"><option value="1">1</option><option value="2">2 (front + back)</option></select></label>
+        <label class="check-line" title="The back disc is the front disc flipped. Cutting it mirrored keeps the laser's top face towards the viewer on both discs."><input type="checkbox" data-set="discs.mirrorBack"> Cut the back disc mirrored</label>
+      </section>
+    </aside>
+
+    <main class="cp-main">
+      <section class="cp-view card">
+        <h2>Split <span class="hint" id="cp-status"></span></h2>
+        <div class="row gap cp-split-tools">
+          <div class="seg cp-layer-seg" id="cp-layer-seg"></div>
+          <button type="button" id="cp-draw-cut" title="Draw a cut line across one arm; it's copied to every arm. Click points, double-click or Enter to finish, Esc to cancel, Backspace to undo a point.">✎ Draw cut</button>
+        </div>
+        <div class="cp-canvas-wrap"><canvas id="cp-canvas"></canvas>
+          <div class="cp-draw-hint" id="cp-draw-hint" hidden></div>
+          <div class="cp-busy" id="cp-busy" hidden role="status" aria-live="polite"><svg class="cp-busy-icon" viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(0 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(72 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(144 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(216 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><g transform="rotate(288 50 50)"><path d="M50 50 C 44 34, 52 18, 70 10 C 62 22, 60 36, 56 48 Z"/></g><circle cx="50" cy="50" r="9"/><circle cx="50" cy="50" r="3" class="hole"/></svg><span>Thinking…</span></div>
+        </div>
+        <div class="cp-cuts" id="cp-cuts"></div>
+        <label class="cp-explode" id="cp-explode-wrap" hidden>Pull apart <input type="range" id="cp-explode" min="0" max="1" step="0.05" value="0.5"></label>
+        <div id="cp-warnings" class="cp-warnings"></div>
+      </section>
+
+      <section class="card">
+        <h2>Pieces <span class="hint" id="cp-totals"></span></h2>
+        <div class="cp-table-wrap"><table class="cp-table" id="cp-pieces"></table></div>
+      </section>
+
+      <section class="card">
+        <h2>Sheets <span class="hint" id="cp-sheet-totals"></span></h2>
+        <div class="cp-report" id="cp-report"></div>
+        <div class="cp-sheets" id="cp-sheets"></div>
+      </section>
+    </main>
+  </div>
+
+  <input type="file" id="cp-file" accept=".json,application/json" hidden />
+  <input type="file" id="cp-plan-file" accept=".json,application/json" hidden />
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="js/geometry.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/cutplan-engine.js"></script>
+  <script src="js/cutplan-app.js"></script>
+</body>
+</html>

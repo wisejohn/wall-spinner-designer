@@ -49,6 +49,25 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
 | Print / PDF | A paper cutting template at true scale. Large discs are tiled across Letter, Legal, Tabloid, A4 or A3 pages, with overlap bands, registration marks and a 50 mm scale check. |
 | PNG | Image of the preview. |
 
+### Cut planner (large spinners)
+
+**Cut planner** in the top bar opens `cutplan.html` with the current design (it can also open a `.spinner.json` file or a library entry). It splits each disc into pieces that fit a small laser bed (default 600 × 500 mm of a 2 ft panel), for building spinners up to about 4 ft from two laminated 3 mm layers:
+
+- **Ring seams per layer**, staggered between the face and back layers so the overlap forms a glued lap joint. Pieces that are rotated copies of each other are detected, so every arm piece is identical.
+- **Decorative dovetail joints** on the face layer's seam: one tab per arm crossing, aimed along the arm and sized from its width, with a socket at the chosen clearance and rounded corners so it seats. A **test coupon** (four clearances plus a pin-hole gauge) checks the fit and kerf before the real cut.
+- **Nesting** one layer at a time onto as few panels as possible, keeping the grain true (pieces only turn 180°, or within an optional grain tolerance). An option keeps each disc on its own panels; **maximum packing** mixes face and back pieces on the same panels instead (both layers must be the same stock).
+- **Engraved labels**: the piece ID and an arrow to the disc centre, as single-stroke lines on the glue face only (the face layer is cut flipped if you label it).
+- **Sheet report**: panels, average use, cut and engrave length and an estimated laser time. **Download all** saves one ZIP with every sheet as SVG and DXF, a CSV report, the test coupon and the plan.
+- **Inset pad joints** (optional): the arm piece carries a flat-bottomed pad sunk into the core, so the joint line is a straight chord inside the core with the tab hooking up into the pad. Tabs can be dovetails or round knobs.
+- **Drawn cut lines**: draw a cut across one arm on the split view (click points, double-click to finish) and it's copied to every arm, with an optional tab pointing away from the centre and a pin either side. Leave a layer's ring seams empty to split it with drawn cuts alone.
+- **Sector seams** for rims and other bands with pieces too big for the bed: the fewest sectors that fit, at the angles that cut the least material, with the back layer offset by half a sector.
+- **Stiffness warning** when the arms reach far past the core for their width, and an **exploded 3D view** of every piece.
+- **Alignment pin holes** through both layers, in the lap band and just past the outer seam. Rim sectors get pins either side of each seam.
+- **Kerf compensation**, a fit check against the bed, weight estimates, and **nesting** onto as few panels as possible (pieces keep their grain direction and can turn 180°).
+- **SVG / DXF per sheet** (red = cut, blue = engraved labels on the back layer). The back disc can be cut mirrored.
+
+Plans save as `.cutplan.json`. The full plan is in [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
+
 ### How the cut outline is made
 
 The app merges the hub, every arm, the rim, and the holes into one outline. To do this, it paints the disc at about 0.08 mm per pixel. It then traces the edge with sub-pixel marching squares and simplifies the result to within about 0.03 mm.
