@@ -55,14 +55,17 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
 
 - **Ring seams per layer**, staggered between the face and back layers so the overlap forms a glued lap joint. Pieces that are rotated copies of each other are detected, so every arm piece is identical.
 - **Decorative dovetail joints** on the face layer's seam: one tab per arm crossing, aimed along the arm and sized from its width, with a socket at the chosen clearance and rounded corners so it seats. A **test coupon** (four clearances plus a pin-hole gauge) checks the fit and kerf before the real cut.
-- **Nesting** one layer at a time onto as few panels as possible, keeping the grain true (pieces only turn 180°, or within an optional grain tolerance). An option keeps each disc on its own panels.
+- **Nesting** one layer at a time onto as few panels as possible, keeping the grain true (pieces only turn 180°, or within an optional grain tolerance). An option keeps each disc on its own panels; **maximum packing** mixes face and back pieces on the same panels instead (both layers must be the same stock).
 - **Engraved labels**: the piece ID and an arrow to the disc centre, as single-stroke lines on the glue face only (the face layer is cut flipped if you label it).
 - **Sheet report**: panels, average use, cut and engrave length and an estimated laser time. **Download all** saves one ZIP with every sheet as SVG and DXF, a CSV report, the test coupon and the plan.
-- **Alignment pin holes** through both layers, in the lap band and just past the outer seam.
+- **Inset pad joints** (optional): the arm piece carries a flat-bottomed pad sunk into the core, so the joint line is a straight chord inside the core with the tab hooking up into the pad. Tabs can be dovetails or round knobs.
+- **Sector seams** for rims and other bands with pieces too big for the bed: the fewest sectors that fit, at the angles that cut the least material, with the back layer offset by half a sector.
+- **Stiffness warning** when the arms reach far past the core for their width, and an **exploded 3D view** of every piece.
+- **Alignment pin holes** through both layers, in the lap band and just past the outer seam. Rim sectors get pins either side of each seam.
 - **Kerf compensation**, a fit check against the bed, weight estimates, and **nesting** onto as few panels as possible (pieces keep their grain direction and can turn 180°).
 - **SVG / DXF per sheet** (red = cut, blue = engraved labels on the back layer). The back disc can be cut mirrored.
 
-Plans save as `.cutplan.json`. Sector seams for rim designs, a balancing worksheet and an assembly guide are the next phases; see [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
+Plans save as `.cutplan.json`. The full plan is in [docs/large-spinner-plan.md](docs/large-spinner-plan.md).
 
 ### How the cut outline is made
 

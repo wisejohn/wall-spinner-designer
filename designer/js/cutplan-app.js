@@ -13,7 +13,8 @@
   let plan = CP.defaults();
   let design = null;
   let result = null, nested = null, instances = [];
-  let viewLayer = 0;
+  let viewLayer = 0; // layer index, -1 seams, -2 exploded 3D
+  let explode = 0.5;
   let timer = null;
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -57,8 +58,13 @@
     out.dovetail = Object.assign(CP.defaults().dovetail, raw.dovetail || {});
     out.nest = Object.assign(CP.defaults().nest, raw.nest || {});
     out.speed = Object.assign(CP.defaults().speed, raw.speed || {});
+    out.sectors = Object.assign(CP.defaults().sectors, raw.sectors || {});
+    out.stiffness = Object.assign(CP.defaults().stiffness, raw.stiffness || {});
     if (!Array.isArray(raw.layers) || raw.layers.length < 2) out.layers = CP.defaults().layers;
-    out.layers.forEach((l, i) => { if (!l.joint) l.joint = (CP.defaults().layers[i] || {}).joint || 'butt'; });
+    out.layers.forEach((l, i) => {
+      if (!l.joint) l.joint = (CP.defaults().layers[i] || {}).joint || 'butt';
+      if (!(l.inset >= 0)) l.inset = 0;
+    });
     return out;
   }
   function saveSettings() {
@@ -155,11 +161,18 @@
     clearTimeout(timer);
     if (!design) return;
     $('#cp-status').textContent = 'Working…';
-    timer = setTimeout(compute, now ? 30 : 350);
+    setBusy(true);
+    // let the overlay paint before the (blocking) split starts
+    timer = setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(compute)), now ? 30 : 350);
+  }
+
+  function setBusy(on) {
+    $('#cp-busy').hidden = !on;
+    document.body.classList.toggle('cp-is-busy', on);
   }
 
   function compute() {
-    if (!design) return;
+    if (!design) { setBusy(false); return; }
     const t0 = performance.now();
     try {
       plan.designName = design.name;
@@ -169,8 +182,10 @@
     } catch (e) {
       console.error(e);
       $('#cp-status').textContent = 'Failed: ' + e.message;
+      setBusy(false);
       return;
     }
+    setBusy(false);
     $('#cp-status').textContent = `${result.sym}-fold symmetric · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
     renderAll();
   }
@@ -189,7 +204,9 @@
   function renderLayerSeg() {
     const seg = $('#cp-layer-seg');
     seg.innerHTML = plan.layers.map((l, i) => `<button type="button" data-layer="${i}" class="${i === viewLayer ? 'active' : ''}">${CP.esc(l.name)} layer</button>`).join('') +
-      `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Both layers' seams over the design">Seams</button>`;
+      `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Both layers' seams over the design">Seams</button>` +
+      `<button type="button" data-layer="-2" class="${viewLayer === -2 ? 'active' : ''}" title="Every piece, pulled apart in 3D">Exploded</button>`;
+    $('#cp-explode-wrap').hidden = viewLayer !== -2;
     $$('button', seg).forEach((b) => b.addEventListener('click', () => { viewLayer = +b.dataset.layer; renderLayerSeg(); drawSplit(); }));
   }
 
@@ -217,6 +234,7 @@
       }
       return p;
     };
+    if (viewLayer === -2) { drawExploded(ctx, path, clsIdx, W, H, dpr); return; }
     if (viewLayer >= 0) {
       for (const c of result.classes.filter((k) => k.layerIndex === viewLayer)) {
         const base = path(c.loops);
@@ -244,6 +262,15 @@
         ctx.lineWidth = 2 / z;
         ctx.setLineDash(li === 0 ? [] : [6 / z, 4 / z]);
         for (const r of l.rings) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke(); }
+        for (const sc of result.sectors.filter((q) => q.layerIndex === li)) {
+          ctx.beginPath();
+          for (let j = 0; j < sc.S; j++) {
+            const a = sc.phi + j * sc.d;
+            ctx.moveTo(Math.sin(a) * sc.r0, -Math.cos(a) * sc.r0);
+            ctx.lineTo(Math.sin(a) * (sc.r1 + 5), -Math.cos(a) * (sc.r1 + 5));
+          }
+          ctx.stroke();
+        }
       });
       ctx.setLineDash([]);
     }
@@ -267,12 +294,62 @@
     }
   }
 
+  // Every piece of one disc in an oblique view, layers lifted apart and outer pieces pulled out.
+  function drawExploded(ctx, path, clsIdx, W, H, dpr) {
+    const n = plan.layers.length;
+    const tilt = 0.45; // vertical squash
+    const lift = result.ext * 1.1 * explode + 20; // between layers, in mm
+    const z = Math.min(W / (2 * result.ext * (1 + explode * 0.5) + 40), H / (2 * result.ext * tilt * (1 + explode * 0.5) + lift * (n - 1) + 60));
+    const thick = Math.max(2, plan.material.layerThickness * 1.5) / tilt;
+    for (let li = n - 1; li >= 0; li--) {
+      const oy = (li - (n - 1) / 2) * lift;
+      for (const c of result.classes.filter((k) => k.layerIndex === li)) {
+        const outer = c.raw.find((l) => l.outer);
+        const dir = outer ? G.norm(centroid(outer.pts)) : { x: 0, y: 0 };
+        const push = c.band * explode * 40;
+        const base = path(c.loops);
+        c.angles.forEach((a) => {
+          const off = G.mul(G.rotate(dir, a), push);
+          const place = (dy) => {
+            ctx.setTransform(dpr * z, 0, 0, dpr * z * tilt, (dpr * W) / 2, (dpr * H) / 2 + dpr * z * (oy + dy));
+            ctx.translate(off.x, off.y);
+            ctx.rotate(a);
+          };
+          place(thick); // edge
+          ctx.fillStyle = 'rgba(90,60,35,0.9)';
+          ctx.fill(base, 'evenodd');
+          place(0);
+          ctx.fillStyle = classColor(clsIdx.get(c), 0.95);
+          ctx.fill(base, 'evenodd');
+          ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+          ctx.lineWidth = 0.8 / z;
+          ctx.stroke(base);
+        });
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#333';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(`${plan.layers.map((l) => l.name).join(' over ')} · one disc`, 10, H - 10);
+  }
+  const centroid = (pts) => { let x = 0, y = 0; for (const p of pts) { x += p.x; y += p.y; } return { x: x / pts.length, y: y / pts.length }; };
+
   function renderWarnings() {
     const w = result.warnings.slice();
     if (nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
     const info = [];
     const tabs = result.joints.reduce((s, j) => s + j.count, 0);
-    if (tabs) info.push(`${tabs} dovetail(s) per disc, at ${plan.dovetail.fit} mm clearance per side. Cut the test coupon first to check the fit.`);
+    if (tabs) info.push(`${tabs} ${plan.dovetail.shape === 'knob' ? 'knob' : 'dovetail'} tab(s) per disc, at ${plan.dovetail.fit} mm clearance per side. Cut the test coupon first to check the fit.`);
+    for (const sc of result.sectors) {
+      info.push(`${sc.layer.name} ring ${sc.band}: ${sc.S} sector seams${sc.layerIndex % 2 ? ', offset half a sector from the face' : ''}.` +
+        (sc.hint ? ` Some cross the arms; a ${sc.layer.name.toLowerCase()} seam at about r ${sc.hint} (just inside the rim) would sector only the rim and keep the arms whole.` : ''));
+    }
+    if (plan.nest.group === 'all' && nested.sheets.some((sh) => sh.layer.id === 'mixed') && plan.layers.some((l) => !plan.labels[l.id])) {
+      info.push(`Maximum packing puts face and back pieces on the same panels. Turn on labels for ${plan.layers.filter((l) => !plan.labels[l.id]).map((l) => l.name.toLowerCase()).join(' and ')} pieces too, so they can be told apart after cutting.`);
+    }
+    const st = result.stiffness;
+    if (st && st.rim) info.push(`Rim at r ${Math.round(st.rim)} mm: the arms are braced, so no stiffness check.`);
+    else if (st && st.ratio <= st.limit) info.push(`Arm stiffness OK: reach ${Math.round(st.reach)} mm over mean width ${Math.round(st.width)} mm (ratio ${st.ratio.toFixed(1)}, limit ${st.limit}).`);
     $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') +
       (w.length ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
       info.map((t) => `<div class="cp-info">ℹ ${CP.esc(t)}</div>`).join('');
@@ -298,7 +375,7 @@
   }
 
   const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${fmt(s / 60)} min`);
-  const sheetTitle = (sh) => `${sh.layer.name} layer${sh.disc != null ? ` · disc ${sh.disc + 1}` : ''}`;
+  const sheetTitle = (sh) => `${sh.layer.name}${sh.layer.id === 'mixed' ? '' : ' layer'}${sh.disc != null ? ` · disc ${sh.disc + 1}` : ''}`;
 
   function renderSheets() {
     const el = $('#cp-sheets');
@@ -389,6 +466,7 @@
     writeInputs();
     bindInputs();
     $('#cp-source').addEventListener('change', (e) => useSource(e.target.value));
+    $('#cp-explode').addEventListener('input', (e) => { explode = +e.target.value; drawSplit(); });
     $('[data-cp="open"]').addEventListener('click', () => $('#cp-file').click());
     $('[data-cp="load-plan"]').addEventListener('click', () => $('#cp-plan-file').click());
     $('[data-cp="save-plan"]').addEventListener('click', savePlan);

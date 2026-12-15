@@ -1,6 +1,6 @@
 # Large spinner cut plan (planning doc)
 
-Status: Phases 0–3 built (`designer/cutplan.html`, 2026-12-14): dovetails, the test coupon, grain-constrained nesting with per-disc grouping, single-line engraved labels and the sheet report are in. Written 2026-12-12.
+Status: Phases 0–3 and 5 built (`designer/cutplan.html`, 2026-12-14). Phase 4 (balance and assembly) was cancelled on 2026-12-14: weighing, arrangement and correction are done by hand. Phase 5 added sector seams, inset pad joints with dovetail or round-knob tabs, a stiffness warning and an exploded 3D view. Written 2026-12-12.
 
 Implementation note: instead of vendoring a polygon-clipping library, the planner reuses the designer's paint-and-trace approach. Each band of the disc is masked to its ring, traced at low resolution to find pieces and their rotated copies, and one of each kind is traced at 0.08 mm. Kerf is a vertex-normal offset, and pins are circles placed where an arm crosses the pin radius with enough material.
 
@@ -223,8 +223,13 @@ Sheet   { index, layer, placements: [{ pieceId, x, y, rot }], utilisation }
 | **1. MVP planner** | New page: load the design, set layers / ring radii / stagger / kerf, butt seams, pins, fit check, one piece per sheet SVG/DXF, piece list with mass estimates | The 2 × 3 mm, 900 mm test build can be cut and glued from its output |
 | **2. Decorative joints** | Dovetail tabs on the face layer (other styles later if wanted). Fit setting, test coupon. | The coupon cuts and press-fits at the chosen fit |
 | **3. Nesting and labels** | Grain-constrained nesting, same-sheet grouping, engrave labels, utilisation report | All pieces for a 1220 mm, 6-arm design nest without manual moves |
-| **4. Balance and assembly** | Weight entry, optimal arrangement, correction calculator, printable assembly guide and glue-up mat | The first big spinner reaches a static balance target (settles randomly, no preferred stop) after correction |
-| **5. Extras** | Sector seams for rim designs, multiple rings, exploded 3D preview, stiffness warning | Rim designs at 4 ft split into congruent sectors with staggered seams |
+| ~~**4. Balance and assembly**~~ | **Cancelled 2026-12-14.** Weight entry, optimal arrangement, correction calculator, printable assembly guide and glue-up mat | – |
+| **5. Extras** | Sector seams for rim designs, multiple rings, exploded 3D preview, stiffness warning, inset pad joints | Rim designs at 4 ft split into congruent sectors with staggered seams |
+
+**Phase 5 notes.**
+- Sector seams go only into ring bands with a piece too big for the bed. Auto picks the fewest sectors that fit: divisors of the symmetry first (all sectors identical), then multiples (S/K kinds of piece, K of each, still balanced). Seam angles are chosen where the face and the half-sector-offset back seams cut the least material. Pins sit a quarter sector either side of each seam. When more sectors than arms are needed, some seams cross arms; the planner then suggests a ring seam just inside the rim so only the rim is sectored.
+- Inset pad joints: with an inset depth on a layer, each arm piece carries a flat-bottomed pad sunk into the core, so the joint line is a straight chord inside the seam circle, with the pad's sides continuing the arm's edges. The tab (dovetail or round knob) reaches from the core up into the pad. The planner warns when the pad leaves less than the wall thickness of core behind it.
+- Stiffness: reach past the face core seam over mean arm width, warned above a ratio (default 8, to calibrate after the first build). Skipped when the design has a rim.
 
 Suggested first real build: **900 mm, 2 × 3 mm, no rim, one ring seam**, before going to 4 ft.
 

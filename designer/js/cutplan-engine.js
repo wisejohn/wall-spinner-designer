@@ -21,15 +21,24 @@
       { id: 'back', name: 'Back', rings: [170], joint: 'butt' },
     ],
     // dovetail tabs on seams of layers with joint 'dovetail'
-    dovetail: { neck: 0.4, angle: 12, fit: 0.05, minArm: 18, relief: 0.3, wall: 3 },
+    // shape: 'dovetail' | 'knob' (a round head on a neck)
+    dovetail: { neck: 0.4, angle: 12, fit: 0.05, minArm: 18, relief: 0.3, wall: 3, shape: 'dovetail' },
     pins: { enabled: true, diameter: 3, wall: 3 },
     // engraved piece IDs with an arrow to the disc centre, on glue faces only. The back layer is
     // cut glue side up; labelling the face layer means cutting it flipped (glue side up too).
     labels: { back: true, face: false },
-    // group: 'layer' | 'disc' (each disc's layer on its own panels). grain: how far (degrees) a piece
+    // group: 'layer' | 'disc' (each disc's layer on its own panels) | 'all' (maximum packing: face
+    // and back pieces share panels; needs both layers cut from the same stock). grain: how far (degrees) a piece
     // may turn away from its grain-true angle, besides the free 180° turn.
     nest: { grid: 2, group: 'layer', grain: 0 },
     speed: { cut: 20, engrave: 100 }, // mm/s, for the time estimate
+    // Radial seams, only in ring bands with a piece too big for the bed (a rim, or arms that
+    // touch). mode: 'auto' (fewest sectors that fit), 'off', or a count. Odd layers are offset
+    // by half a sector so no seam lines up with another.
+    sectors: { mode: 'auto' },
+    // warn when arm reach past the core seam / mean arm width exceeds this (calibrate after the
+    // first build)
+    stiffness: { ratio: 8 },
     res: 0.08, // mm per pixel for piece outlines
   });
 
@@ -67,8 +76,8 @@
 
   // Paint design ∩ annulus(r0, r1) into a window [x0, y0, w, h] (mm) at px mm/pixel.
   // Returns RGBA data plus the pixel size.
-  // joints: { add: [pts...] } tab outlines added at the outer seam (r1), { sub: [pts...] }
-  // socket outlines removed at the inner seam (r0).
+  // joints.ops: [{ op: 'add' | 'sub', polys }] applied in order to the band's region (tabs and
+  // pads reaching across its seams); joints.seams / joints.wedge: sector seams.
   function paintBand(design, r0, r1, win, px, joints) {
     const W = Math.ceil(win.w / px), H = Math.ceil(win.h / px);
     const cv = document.createElement('canvas');
@@ -92,10 +101,32 @@
       for (const pts of list) { pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); }
       return p;
     };
-    if (joints && joints.add && joints.add.length) m.fill(polyPath(joints.add));
-    if (joints && joints.sub && joints.sub.length) {
+    for (const o of (joints && joints.ops) || []) {
+      if (!o.polys.length) continue;
+      m.globalCompositeOperation = o.op === 'sub' ? 'destination-out' : 'source-over';
+      m.fill(polyPath(o.polys));
+    }
+    if (joints && joints.seams) {
+      // sector seams as thin cuts (enough to separate the pieces for finding them)
+      const sm = joints.seams;
       m.globalCompositeOperation = 'destination-out';
-      m.fill(polyPath(joints.sub));
+      m.lineWidth = sm.w;
+      m.strokeStyle = '#000';
+      m.beginPath();
+      for (const a of sm.angles) {
+        const p0 = rotPt({ x: 0, y: -Math.max(0, sm.r0 - 2) }, a), p1 = rotPt({ x: 0, y: -(sm.r1 + 40) }, a);
+        m.moveTo(p0.x, p0.y); m.lineTo(p1.x, p1.y);
+      }
+      m.stroke();
+    }
+    if (joints && joints.wedge) {
+      // keep one sector only: the seams fall exactly on the wedge's sides
+      const { a0, a1, r } = joints.wedge;
+      const wp = [{ x: 0, y: 0 }];
+      const n = Math.max(2, Math.ceil((a1 - a0) / 0.02));
+      for (let i = 0; i <= n; i++) wp.push(rotPt({ x: 0, y: -r }, a0 + ((a1 - a0) * i) / n));
+      m.globalCompositeOperation = 'destination-in';
+      m.fill(polyPath([wp]));
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'destination-in';
@@ -228,10 +259,45 @@
 
   // Dovetail tabs for a seam of radius r: one per arm crossing in the first sector, copied round.
   // Each tab points outwards along the arm; returns { tabs: [pts], sockets: [pts], skipped }.
-  function dovetailsAt(sample, r, K, dv) {
+  // Tab outline in a local frame: at(u, v) maps u (out along the arm) and v (across) to mm.
+  // Neck n wide at u = 0, reaching L; the base starts at u0 (inside the core).
+  function makeTab(at, n, L, u0, dv) {
+    const tanA = Math.tan((dv.angle * Math.PI) / 180);
+    if (dv.shape === 'knob') {
+      // mushroom: a neck and a round head
+      const hr = Math.max(n * 1.6, n + 4) / 2;
+      L = Math.max(L, 2 * hr + 2);
+      const uc = L - hr, un = uc - Math.sqrt(Math.max(0, hr * hr - (n / 2) * (n / 2)));
+      const start = Math.atan2(-n / 2, un - uc), endA = Math.atan2(n / 2, un - uc);
+      const pts = [at(u0, -n / 2), at(un, -n / 2)];
+      for (let i = 1; i < 32; i++) {
+        const t = start + ((endA - start) * i) / 32; // round the far side of the head
+        pts.push(at(uc + hr * Math.cos(t), hr * Math.sin(t)));
+      }
+      pts.push(at(un, n / 2), at(u0, n / 2));
+      // relief where the neck meets the head
+      const out = [];
+      pts.forEach((p, i) => out.push(...(i === 1 || i === pts.length - 2 ? roundCorner(pts, i, Math.max(dv.relief, 0.8)) : [p])));
+      return out;
+    }
+    const h = n / 2 + L * tanA;
+    const pts = [at(u0, -n / 2), at(0, -n / 2), at(L, -h), at(L, h), at(0, n / 2), at(u0, n / 2)];
+    // relief: round the tab's head corners so it seats in the laser-rounded socket corners
+    const rounded = [];
+    pts.forEach((p, i) => rounded.push(...(i === 2 || i === 3 ? roundCorner(pts, i, dv.relief) : [p])));
+    return rounded;
+  }
+
+  // Joint features where a seam of radius r crosses each arm (first sector, copied round).
+  //  - inset > 0: the arm piece carries a pad sunk into the core, so the joint line is a straight
+  //    chord `inset` mm inside the seam circle, with the pad's sides continuing the arm's edges.
+  //  - withTab: a tab (dovetail or round knob) from the core reaching out into the arm piece.
+  // Returns mask operations for the band inside the seam (core side) and outside (arm side):
+  // { inner: [{ op: 'add' | 'sub', polys }], outer: [...], count, skipped, pads, tabs }.
+  function seamJoints(sample, r, K, dv, inset, withTab) {
     const ivs = symmetric(circleIntervals(sample, r), K);
-    const tabs = [];
-    let skipped = 0;
+    const tabs = [], pads = [];
+    let skipped = 0, thin = 0;
     const dirDelta = 6;
     const near = (list, p) => list.reduce((best, iv) => {
       const q = rotPt({ x: 0, y: -1 }, iv.mid);
@@ -239,43 +305,60 @@
       return !best || d < best.d ? { iv, d } : best;
     }, null);
     const inner = circleIntervals(sample, r - dirDelta), outer = circleIntervals(sample, r + dirDelta);
+    const tanA = Math.tan((dv.angle * Math.PI) / 180);
     for (const iv of ivs) {
       const m = rotPt({ x: 0, y: -r }, iv.mid);
       const radial = G.norm(m);
       // the arm's direction where it crosses the seam
       let d = radial;
-      const a = near(inner, m), b = near(outer, m);
-      if (a && b && a.d < 0.3 && b.d < 0.3) {
-        const pa = rotPt({ x: 0, y: -(r - dirDelta) }, a.iv.mid), pb = rotPt({ x: 0, y: -(r + dirDelta) }, b.iv.mid);
+      const a = inset > 0 ? null : near(inner, m), b = near(outer, m);
+      if (b && b.d < 0.3) {
+        const pb = rotPt({ x: 0, y: -(r + dirDelta) }, b.iv.mid);
+        const pa = a && a.d < 0.3 ? rotPt({ x: 0, y: -(r - dirDelta) }, a.iv.mid) : m;
         const dd = G.norm(G.sub(pb, pa));
         if (G.dot(dd, radial) > 0.25) d = dd;
       }
+      const w = { x: -d.y, y: d.x };
       const width = iv.arc * Math.abs(G.dot(d, radial)); // across the arm
+      // origin of the tab: the seam point, or the middle of the chord for an inset pad
+      let o = m;
+      if (inset > 0) {
+        const P0 = rotPt({ x: 0, y: -r }, iv.a0), P1 = rotPt({ x: 0, y: -r }, iv.a1);
+        o = G.sub(m, G.mul(d, inset));
+        // chord line through o, perpendicular to d; pad corners are the seam crossings dropped onto it
+        const drop = (P) => G.sub(P, G.mul(d, G.dot(G.sub(P, o), d)));
+        const ext = 4; // overlap past the seam circle so no sliver is left between pad and arm
+        pads.push([G.add(P0, G.mul(d, ext)), drop(P0), drop(P1), G.add(P1, G.mul(d, ext))]);
+        // the ring must keep some material behind the chord
+        const behind = G.sub(o, G.mul(d, dv.wall));
+        if (!(sample(behind) > 127 && sample(G.add(behind, G.mul(w, width / 2 - 1))) > 127 && sample(G.sub(behind, G.mul(w, width / 2 - 1))) > 127)) thin++;
+      }
+      if (!withTab) continue;
       if (width < dv.minArm) { skipped++; continue; }
-      const tanA = Math.tan((dv.angle * Math.PI) / 180);
       let n = dv.neck * width;
       let L = Math.max(5, Math.min(14, 0.9 * n));
+      const knob = dv.shape === 'knob';
       // keep the socket's walls in the arm piece at least dv.wall thick
       const maxHead = width - 2 * dv.wall;
-      if (n + 2 * L * tanA > maxHead) {
-        n = Math.max(4, maxHead - 2 * L * tanA);
-        if (n + 2 * L * tanA > maxHead) { skipped++; continue; }
+      const headW = (nn) => (knob ? Math.max(nn * 1.6, nn + 4) : nn + 2 * L * tanA);
+      if (headW(n) > maxHead) {
+        n = Math.max(4, knob ? Math.min(maxHead / 1.6, maxHead - 4) : maxHead - 2 * L * tanA);
+        if (headW(n) > maxHead + 1e-9) { skipped++; continue; }
       }
-      const h = n / 2 + L * tanA;
-      const w = { x: -d.y, y: d.x };
-      const at = (u, v) => ({ x: m.x + d.x * u + w.x * v, y: m.y + d.y * u + w.y * v });
+      const at = (u, v) => ({ x: o.x + d.x * u + w.x * v, y: o.y + d.y * u + w.y * v });
       // start far enough back that the base sits inside the core
       let u0 = -1;
-      while (u0 > -25 && (G.len(at(u0, -n / 2)) > r - 0.3 || G.len(at(u0, n / 2)) > r - 0.3)) u0 -= 0.5;
-      let pts = [at(u0, -n / 2), at(0, -n / 2), at(L, -h), at(L, h), at(0, n / 2), at(u0, n / 2)];
-      // relief: round the tab's head corners so it seats in the laser-rounded socket corners
-      const rounded = [];
-      pts.forEach((p, i) => rounded.push(...(i === 2 || i === 3 ? roundCorner(pts, i, dv.relief) : [p])));
-      tabs.push(rounded);
+      if (inset > 0) u0 = -3;
+      else while (u0 > -25 && (G.len(at(u0, -n / 2)) > r - 0.3 || G.len(at(u0, n / 2)) > r - 0.3)) u0 -= 0.5;
+      tabs.push(makeTab(at, n, L, u0, dv));
     }
-    const allTabs = replicate((a) => tabs.map((t) => rotLoop(t, a)), K);
+    const all = (list) => replicate((a) => list.map((t) => rotLoop(t, a)), K);
+    const allTabs = all(tabs), allPads = all(pads);
     const sockets = allTabs.map((t) => offsetLoop(t, dv.fit, true));
-    return { tabs: allTabs, sockets, skipped: skipped * K, count: allTabs.length };
+    const innerOps = [], outerOps = [];
+    if (allPads.length) { innerOps.push({ op: 'sub', polys: allPads }); outerOps.push({ op: 'add', polys: allPads }); }
+    if (allTabs.length) { innerOps.push({ op: 'add', polys: allTabs }); outerOps.push({ op: 'sub', polys: sockets }); }
+    return { inner: innerOps, outer: outerOps, tabs: allTabs, pads: allPads, skipped: skipped * K, thin: thin * K, count: allTabs.length };
   }
 
   // ---------- main ----------
@@ -325,19 +408,80 @@
     const joints = new Map(); // `${layerIndex}:${radius}` -> { tabs, sockets }
     const dv = plan.dovetail;
     plan.layers.forEach((layer, li) => {
-      if (layer.joint !== 'dovetail') return;
-      for (const r of layer.rings) {
-        if (!(r > 0 && r < ext)) continue;
-        const j = dovetailsAt(sample, r, K, dv);
+      const withTab = layer.joint === 'dovetail', inset = +layer.inset || 0;
+      if (!withTab && !(inset > 0)) return;
+      const rs = layer.rings.filter((r) => r > 0 && r < ext);
+      rs.forEach((r, i) => {
+        if (inset > 0 && i > 0 && r - inset <= rs[i - 1] + 2) warnings.push(`${layer.name} seam at r ${r}: the ${inset} mm inset reaches past the seam inside it.`);
+        const j = seamJoints(sample, r, K, dv, inset, withTab);
         joints.set(`${li}:${r}`, j);
-        if (!j.count) warnings.push(`${layer.name} seam at r ${r}: no arm is wide enough for a dovetail (minimum ${dv.minArm} mm), so it's a plain butt seam.`);
-        else if (j.skipped) warnings.push(`${layer.name} seam at r ${r}: ${j.skipped} narrow crossing(s) got a plain butt seam instead of a dovetail.`);
-      }
+        const tabName = dv.shape === 'knob' ? 'knob' : 'dovetail';
+        if (withTab && !j.count) warnings.push(`${layer.name} seam at r ${r}: no arm is wide enough for a ${tabName} (minimum ${dv.minArm} mm), so it's a plain seam.`);
+        else if (j.skipped) warnings.push(`${layer.name} seam at r ${r}: ${j.skipped} narrow crossing(s) got a plain seam instead of a ${tabName}.`);
+        if (j.thin) warnings.push(`${layer.name} seam at r ${r}: the ${inset} mm inset leaves less than ${dv.wall} mm of the core behind ${j.thin} pad(s). Reduce the inset or move the seam out.`);
+      });
     });
+    // a band's region: the ops of the seam at its outer edge (core side), then its inner edge (arm side)
     const jointsFor = (li, r0, r1) => {
       const out = joints.get(`${li}:${r1}`), inn = joints.get(`${li}:${r0}`);
-      return { add: out ? out.tabs : [], sub: inn ? inn.sockets : [] };
+      return { ops: [].concat(out ? out.inner : [], inn ? inn.outer : []), reach: out ? 30 : 0 };
     };
+
+    // ---- sector seams ----
+    const uwB = m.bed.w - 2 * m.bed.margin, uhB = m.bed.h - 2 * m.bed.margin;
+    const fitsBed = (f) => Math.max(f.w, f.h) <= Math.max(uwB, uhB) && Math.min(f.w, f.h) <= Math.min(uwB, uhB);
+    const angleOf = (p) => Math.atan2(p.x, -p.y);
+    const mod = (a, n) => ((a % n) + n) % n;
+    const sectorCfg = plan.sectors || { mode: 'auto' };
+    const annularSector = (r0, r1, d) => {
+      const pts = [];
+      for (let i = 0; i <= 24; i++) pts.push(rotPt({ x: 0, y: -r1 }, (d * i) / 24));
+      for (let i = 24; i >= 0; i--) pts.push(rotPt({ x: 0, y: -Math.max(r0, 0.01) }, (d * i) / 24));
+      return pts;
+    };
+    // Fewest sectors whose annular piece fits the bed: divisors of the symmetry first (every
+    // sector identical), then multiples (S/K kinds of piece, K of each, still balanced).
+    const sectorCount = (r0, r1) => {
+      if (sectorCfg.mode === 'off') return 0;
+      if (+sectorCfg.mode > 0) return +sectorCfg.mode;
+      const cands = [];
+      for (let k = 1; k <= K; k++) if (K % k === 0) cands.push(k);
+      for (let k = 2 * K; k <= 72; k += K) cands.push(k);
+      return cands.find((S) => S > 1 && fitsBed(CP.minRect(annularSector(r0, r1 + 1, TAU / S)))) || 0;
+    };
+    // Seam angle with the least material to cut through, for each sector count. Layers share it;
+    // odd layers add half a sector.
+    const phases = new Map();
+    const rayCost = (a, r0, r1) => { let c = 0; for (let r = r0 + 0.5; r < r1; r += 1) if (sample(rotPt({ x: 0, y: -r }, a)) > 127) c++; return c; };
+    const phaseFor = (S, r0, r1) => {
+      if (!phases.has(S)) {
+        const d = TAU / S, steps = Math.max(60, Math.ceil(d / ((0.25 * Math.PI) / 180)));
+        const cost = [];
+        // the back layer's seams sit half a sector on, so count both
+        const both = plan.layers.length > 1;
+        for (let i = 0; i < steps; i++) {
+          let c = 0;
+          for (let j = 0; j < S; j++) {
+            c += rayCost((i / steps) * d + j * d, r0, r1);
+            if (both) c += rayCost((i / steps) * d + j * d + d / 2, r0, r1);
+          }
+          cost.push(c);
+        }
+        const min = Math.min(...cost);
+        // middle of the longest run of (near-)cheapest angles, wrapping round
+        let bestLen = 0, bestMid = 0;
+        for (let i = 0; i < steps; i++) {
+          if (cost[i] > min + 1 || cost[(i - 1 + steps) % steps] <= min + 1 && i > 0) continue;
+          let L = 0;
+          while (L < steps && cost[(i + L) % steps] <= min + 1) L++;
+          if (L > bestLen) { bestLen = L; bestMid = i + (L - 1) / 2; }
+        }
+        if (!bestLen) bestMid = cost.indexOf(min);
+        phases.set(S, mod((bestMid / steps) * d, d));
+      }
+      return phases.get(S);
+    };
+    const sectors = [];
 
     const classes = [];
     plan.layers.forEach((layer, li) => {
@@ -347,10 +491,39 @@
         const r0 = edges[bi], r1 = edges[bi + 1];
         progress(`Splitting ${layer.name} layer, ring ${bi + 1} of ${edges.length - 1}…`);
         const bandJoints = jointsFor(li, r0, r1);
-        const tabReach = bandJoints.add.length ? 30 : 0;
+        const tabReach = bandJoints.reach;
         const lowWin = { x: -r1 - 2 - tabReach, y: -r1 - 2 - tabReach, w: 2 * (r1 + 2 + tabReach), h: 2 * (r1 + 2 + tabReach) };
-        const low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
+        let low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
         if (!low.length) continue;
+        // pieces too big for the bed in an outer band: add sector seams
+        const big = bi > 0 ? low.filter((l) => !fitsBed(CP.minRect(l.pts))) : [];
+        if (big.length) {
+          const radii = big.flatMap((l) => l.pts.map((p) => G.len(p)));
+          // seams run from the ring seam out through all material (an outline's own points
+          // miss a ring's inner edge, which is a hole loop)
+          const rIn = r0, rOut = Math.min(r1, Math.max(...radii));
+          const S = sectorCount(rIn, rOut);
+          if (S) {
+            const d = TAU / S;
+            const phi = mod(phaseFor(S, rIn, rOut) + (li % 2) * (d / 2), TAU);
+            bandJoints.seams = { angles: Array.from({ length: S }, (_, j) => phi + j * d), r0: rIn, r1: rOut, w: lowPx * 2.5 };
+            bandJoints.sector = { S, phi, d, r0: rIn, r1: rOut };
+            sectors.push({ layerIndex: li, layer, band: bi, S, phi, d, r0: rIn, r1: rOut });
+            low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
+            if (S % K && K % S) warnings.push(`${layer.name} ring ${bi}: ${S} sectors doesn't match the ${K}-fold symmetry, so the sector pieces aren't all identical.`);
+            // seams that can't all fall between arms cut arms up: suggest sectoring only the rim
+            if (S > K) {
+              let rim = 0;
+              for (let r = r0 + 5; r < rOut; r += 2) {
+                const onAll = Array.from({ length: 180 }, (_, q) => sample(rotPt({ x: 0, y: -r }, (q * TAU) / 180)) > 127).every(Boolean);
+                if (onAll) { rim = r; break; }
+              }
+              if (rim && rim - 8 > r0 + 20) sectors[sectors.length - 1].hint = Math.floor(rim - 6);
+            }
+          } else if (sectorCfg.mode !== 'off') {
+            warnings.push(`${layer.name} ring ${bi}: no sector count makes these pieces fit; add a ring seam further out.`);
+          }
+        }
         // group into classes of rotated copies
         const used = new Set();
         low.forEach((c) => (c.c = centroid(c.pts)));
@@ -369,6 +542,56 @@
         }
       }
     });
+
+    // pins either side of each sector seam, a quarter sector away (so they sit under the other
+    // layer's solid middle), on the longest stretch of material along the seam
+    if (plan.pins.enabled && plan.layers.length > 1) {
+      const pinR = plan.pins.diameter / 2, wall = plan.pins.wall;
+      const solid = (p) => sample(p) > 127 && Array.from({ length: 8 }, (_, k) => G.add(p, G.mul(rotPt({ x: 0, y: -1 }, (k * TAU) / 8), pinR + wall))).every((q) => sample(q) > 127);
+      for (const sc of sectors) {
+        const g = gcd(sc.S, K), P = TAU / g;
+        const base = [];
+        for (let j = 0; j * sc.d < P - 1e-9; j++) {
+          const th = sc.phi + j * sc.d;
+          let run = null, cur = null;
+          for (let r = sc.r0; r <= sc.r1; r += 0.5) {
+            const on = sample(rotPt({ x: 0, y: -r }, th)) > 127;
+            if (on && !cur) cur = { a: r, b: r };
+            if (on) cur.b = r;
+            if ((!on || r + 0.5 > sc.r1) && cur) { if (!run || cur.b - cur.a > run.b - run.a) run = cur; cur = null; }
+          }
+          if (!run) continue;
+          const rp = (run.a + run.b) / 2;
+          for (const side of [-1, 1]) {
+            const p = rotPt({ x: 0, y: -rp }, th + (side * sc.d) / 4);
+            if (solid(p)) base.push(p);
+          }
+        }
+        for (let k = 0; k < g; k++) for (const p of base) pins.push(rotPt(p, k * P));
+      }
+    }
+
+    // stiffness: arm reach past the face layer's core seam against the mean arm width
+    let stiffness = null;
+    const coreSeam = Math.min(...plan.layers[0].rings.filter((r) => r > 0 && r < ext));
+    if (isFinite(coreSeam)) {
+      let rimAt = 0, sumW = 0, nW = 0, reach = 0;
+      for (let r = coreSeam; r < ext; r += 5) {
+        const ivs = circleIntervals(sample, r);
+        const inside = sample(rotPt({ x: 0, y: -r }, 0.1)) > 127;
+        if (!ivs.length && inside) { rimAt = r; break; } // a full ring of material: a rim
+        if (!ivs.length) continue;
+        reach = r - coreSeam;
+        sumW += ivs.reduce((t, iv) => t + iv.arc, 0) / ivs.length; nW++;
+      }
+      if (!rimAt && nW) {
+        const width = sumW / nW, ratio = reach / Math.max(1, width);
+        stiffness = { reach, width, ratio, limit: plan.stiffness.ratio };
+        if (ratio > plan.stiffness.ratio) {
+          warnings.push(`Arms reach ${Math.round(reach)} mm past the core seam and average ${Math.round(width)} mm wide (ratio ${ratio.toFixed(1)}, limit ${plan.stiffness.ratio}). A ${plan.layers.length * m.layerThickness} mm laminate may flutter or warp: try wider or more arms, a rim, or less sweep.`);
+        }
+      } else if (rimAt) stiffness = { rim: rimAt };
+    }
 
     // label ids, add pins, kerf, measure
     const layerCount = {};
@@ -404,12 +627,13 @@
       c.fits = c.fit.w <= uw && c.fit.h <= uh;
       if (!c.fits) {
         warnings.push(`${c.id} (${c.name}) is ${c.fit.w.toFixed(0)} × ${c.fit.h.toFixed(0)} mm and doesn't fit the ${uw} × ${uh} mm usable bed. ` +
-          (c.band === 0 ? 'Move this layer’s core ring inwards.' : c.count === 1 ? 'It’s a full ring (rim): sector seams come in a later phase; for now add another ring seam or drop the rim.' : 'Add another ring seam further out.'));
+          (c.band === 0 ? 'Move this layer’s core ring inwards.' : sectorCfg.mode === 'auto' ? 'Add another ring seam further out.' : 'Set sector seams to Auto, or add another ring seam further out.'));
       }
       if (c.mismatch) warnings.push(`${c.id}: ${c.mismatch}`);
+      if (c.fits && (c.fit.h < 25 || c.area < 1500)) warnings.push(`${c.id} (${c.name}) is only ${c.fit.h.toFixed(0)} mm wide: a sliver that's fragile to cut and glue. Move a seam so it doesn't graze the material.`);
     }
     if (plan.pins.enabled && !pins.length && plan.layers.length > 1) warnings.push('No alignment pins could be placed: the parts are too narrow at the pin radii, or the ring seams are too close together.');
-    return { classes, pins, warnings, sym: K, ext, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
+    return { classes, pins, warnings, sym: K, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
   }
 
   // High-resolution outline of one class, from its representative low-res component.
@@ -426,7 +650,14 @@
     const span = Math.max(b.w, b.h) + 2 * pad;
     if (span / px > 9000) px = span / 9000; // keep the canvas reasonable
     const win = { x: b.minX - pad, y: b.minY - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
-    const loops = traceBand(design, r0, r1, win, px, bandJoints);
+    let hiJoints = bandJoints;
+    if (bandJoints && bandJoints.sector) {
+      const sc = bandJoints.sector;
+      const a = Math.atan2(rep.c.x, -rep.c.y);
+      const j = Math.floor((((a - sc.phi) % TAU) + TAU) % TAU / sc.d);
+      hiJoints = Object.assign({}, bandJoints, { seams: null, wedge: { a0: sc.phi + j * sc.d, a1: sc.phi + (j + 1) * sc.d, r: r1 + 60 } });
+    }
+    const loops = traceBand(design, r0, r1, win, px, hiJoints);
     // the high-res outer loop that matches the low-res component
     const outers = loops.filter((l) => l.outer);
     let best = null, bestScore = Infinity;
@@ -680,13 +911,15 @@
     const uw = m.bed.w - 2 * m.bed.margin, uh = m.bed.h - 2 * m.bed.margin;
     const g = (plan.nest && plan.nest.grid) || 2; // mm per cell
     const byDisc = plan.nest && plan.nest.group === 'disc';
+    const mixed = plan.nest && plan.nest.group === 'all';
+    const MIXED = { id: 'mixed', name: 'Face + back' };
     const GW = Math.floor(uw / g), GH = Math.floor(uh / g);
     const grow = m.gap / 2;
     const sheets = [];
     const unplaced = [];
     const byLayer = new Map(); // group key -> pieces
     for (const inst of instances) {
-      const k = inst.cls.layerIndex * 100 + (byDisc ? inst.disc : 0);
+      const k = mixed ? 0 : inst.cls.layerIndex * 100 + (byDisc ? inst.disc : 0);
       if (!byLayer.has(k)) byLayer.set(k, []);
       byLayer.get(k).push(inst);
     }
@@ -699,7 +932,7 @@
     };
 
     for (const [key, list] of [...byLayer.entries()].sort((a, b) => a[0] - b[0])) {
-      const li = Math.floor(key / 100), disc = byDisc ? key % 100 : null;
+      const li = mixed ? null : Math.floor(key / 100), disc = byDisc ? key % 100 : null;
       const tol = Math.max(0, +(plan.nest && plan.nest.grain) || 0);
       const extras = [0];
       for (let a = 5; a <= tol + 1e-9; a += 5) extras.push(a, -a);
@@ -717,6 +950,13 @@
         (a, b) => b.cls.area - a.cls.area,
         (a, b) => Math.max(b.shape.w, b.shape.h) - Math.max(a.shape.w, a.shape.h) || b.cls.area - a.cls.area,
       ];
+      if (mixed) {
+        // more tries when packing for the fewest panels
+        orders.push(
+          (a, b) => Math.min(b.shape.w, b.shape.h) - Math.min(a.shape.w, a.shape.h) || b.cls.area - a.cls.area,
+          (a, b) => b.shape.w * b.shape.h - a.shape.w * a.shape.h,
+          (a, b) => b.shape.w + b.shape.h - (a.shape.w + a.shape.h) || b.cls.area - a.cls.area);
+      }
       let bestRun = null;
       for (const ord of orders) {
         const run = packGroup(list.slice().sort(ord), li, disc);
@@ -724,6 +964,9 @@
           (run.sheets.length === bestRun.sheets.length && run.unplaced.length < bestRun.unplaced.length)) bestRun = run;
       }
       bestRun.sheets.forEach((sh) => {
+        // a maximum-packing sheet that happens to hold one layer only is named after it
+        const lis = new Set(sh.items.map((p) => p.inst.cls.layerIndex));
+        if (sh.layerIndex == null && lis.size === 1) { sh.layerIndex = [...lis][0]; sh.layer = plan.layers[sh.layerIndex]; }
         const used = sh.items.reduce((s, p) => s + p.inst.cls.area, 0);
         sh.utilisation = used / (m.bed.w * m.bed.h);
         delete sh.occ; delete sh.pre;
@@ -740,7 +983,7 @@
       const newSheet = () => {
         const occ = Array.from({ length: GH }, () => new Uint8Array(GW));
         const pre = Array.from({ length: GH }, () => new Int32Array(GW + 1));
-        const sh = { layerIndex: li, layer: plan.layers[li], disc, items: [], occ, pre };
+        const sh = { layerIndex: li, layer: li == null ? MIXED : plan.layers[li], disc, items: [], occ, pre };
         layerSheets.push(sh);
         return sh;
       };
@@ -814,13 +1057,13 @@
     const m = plan.material;
     const ox = m.bed.margin, oy = m.bed.margin;
     const cuts = [], engrave = [];
-    const labels = plan.labels[sheet.layer.id];
+
     let unlabelled = 0;
     for (const p of sheet.items) {
       const s = p.shape || p.inst.shape;
       const at = (q) => ({ x: q.x + p.x + ox, y: q.y + p.y + oy });
       for (const l of s.loops) cuts.push(l.pts.map(at));
-      if (!labels) continue;
+      if (!plan.labels[p.inst.cls.layer.id]) continue;
       if (!s.mark) { unlabelled++; continue; }
       const M = s.mark;
       // read left to right whichever way the piece lies (text is never mirrored)
@@ -846,7 +1089,7 @@
     const texts = eng ? `<path d="${eng}" fill="none" stroke="#0000ff" stroke-width="0.1" stroke-linecap="round" stroke-linejoin="round"/>` : '';
     const bed = opts.bed !== false ? `<rect x="0" y="0" width="${g.w}" height="${g.h}" fill="none" stroke="#000000" stroke-width="0.1"/>` : '';
     return `<?xml version="1.0" encoding="UTF-8"?>
-<!-- ${esc(plan.designName || 'spinner')} · sheet ${sheet.index} · ${esc(sheet.layer.name)} layer. Red = cut, blue = score/engrave lines (labels, arrow points to the disc centre), black = bed outline (don't cut). -->
+<!-- ${esc(plan.designName || 'spinner')} · sheet ${sheet.index} · ${esc(sheet.layer.name)}${sheet.layer.id === 'mixed' ? '' : ' layer'}. Red = cut, blue = score/engrave lines (labels, arrow points to the disc centre), black = bed outline (don't cut). -->
 <svg xmlns="http://www.w3.org/2000/svg" width="${g.w}mm" height="${g.h}mm" viewBox="0 0 ${g.w} ${g.h}">
   ${bed}
   <path d="${path}" fill="none" stroke="#ff0000" stroke-width="0.1"/>
@@ -949,14 +1192,10 @@
   CP.couponSVG = (plan) => {
     const dv = plan.dovetail, kerf2 = (plan.material.kerf || 0) / 2;
     const fits = [-0.05, 0, 0.05, 0.1];
-    const bw = 30, bh = 24, n = 10, L = 9, gap = 6, rowGap = 8;
-    const tanA = Math.tan((dv.angle * Math.PI) / 180), h = n / 2 + L * tanA, c = bh / 2;
-    const tabAt = (x, y) => {
-      const pts = [[-2, -n / 2], [0, -n / 2], [L, -h], [L, h], [0, n / 2], [-2, n / 2]].map(([u, v]) => ({ x: x + u, y: y + c + v }));
-      const out = [];
-      pts.forEach((p, i) => out.push(...(i === 2 || i === 3 ? roundCorner(pts, i, dv.relief) : [p])));
-      return out;
-    };
+    const knob = dv.shape === 'knob';
+    const bw = knob ? 42 : 30, bh = 24, n = 10, L = knob ? 18 : 9, gap = 6, rowGap = 8;
+    const c = bh / 2;
+    const tabAt = (x, y) => makeTab((u, v) => ({ x: x + u, y: y + c + v }), n, L, -2, dv);
     const poly = (ctx, pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
     const loops = [], texts = [];
     const add = (ls) => ls.forEach((l) => loops.push(offsetLoop(l.pts, kerf2, l.outer)));
@@ -972,7 +1211,7 @@
         poly(ctx, grow(tabAt(bx, y), fit)); ctx.fill();
       }));
       texts.push({ x: bw / 2 - 3, y: y + c, text: 'A', size: 5 });
-      texts.push({ x: bx + bw / 2 + 4, y: y + c, text: (fit > 0 ? '+' : '') + fit.toFixed(2), size: 4 });
+      texts.push({ x: bx + L + (bw - L) / 2 + 1, y: y + c, text: (fit > 0 ? '+' : '') + fit.toFixed(2), size: 4 });
     });
     // pin gauge: holes at the pin size and around it
     const pinD = plan.pins.diameter, deltas = [-0.1, 0, 0.1, 0.2];

@@ -49,3 +49,14 @@ a.btn:hover { background: #2f3a46; }
 .cp-report { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 10px; font-size: 13px; }
 .cp-report:empty { display: none; }
 .cp-warn-inline { color: #e0a020; }
+.cp-explode { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.cp-explode[hidden] { display: none; }
+/* busy overlay: the spin is a transform animation, so it keeps turning while the split blocks the page */
+.cp-busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(233, 229, 222, 0.6); color: #333; font-size: 14px; font-weight: 600; z-index: 2; }
+.cp-busy[hidden] { display: none; }
+.cp-busy-icon { width: 72px; height: 72px; fill: var(--accent, #0ea5e9); animation: cp-spin 0.9s linear infinite; will-change: transform; }
+.cp-busy-icon .hole { fill: #e9e5de; }
+@keyframes cp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cp-busy-icon { animation-duration: 3s; } }
+body.cp-is-busy .cp-sheets, body.cp-is-busy .cp-table-wrap { opacity: 0.45; transition: opacity 0.2s; }
