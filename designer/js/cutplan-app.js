@@ -13,11 +13,12 @@
   let plan = CP.defaults();
   let design = null;
   let result = null, nested = null, instances = [];
-  let viewLayer = 0; // layer index, -1 seams, -2 exploded 3D
+  let viewLayer = -1; // layer index, -1 every layer side by side, -2 exploded 3D
+  let showSeams = false; // seam lines over the split view
   let explode = 0.5;
   let drawing = null; // { layer, pts } while drawing a cut line
   let hover = null; // pointer position in disc mm
-  let view = null; // { z, W, H } of the split canvas
+  let view = null; // { W, H, panels: [{ li, z, cx, cy, pw, ph }] } of the split canvas
   let timer = null;
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -114,10 +115,17 @@
     });
   }
 
+  // Settings edits don't re-run anything; they mark the pieces and sheets stale until a button is pressed.
   function changed() {
     saveSettings();
     writeInputs();
-    schedule();
+    markStale();
+  }
+
+  function markStale() {
+    if (!design) return;
+    $('#cp-status').textContent = 'Settings changed · press Run layout';
+    $('#cp-run').classList.add('stale');
   }
 
   // ---------- design sources ----------
@@ -163,6 +171,8 @@
   }
 
   // ---------- compute ----------
+  // Draft by default: pieces traced coarsely (quick). With "Full resolution" ticked every piece is
+  // traced at plan.res (slow), which the cut files need.
   function schedule(now) {
     clearTimeout(timer);
     if (!design) return;
@@ -172,7 +182,7 @@
     timer = setTimeout(() => {
       // after the next paint, or straight away if the tab is hidden (no frames are drawn then)
       let done = false;
-      const go = () => { if (!done) { done = true; compute(); } };
+      const go = () => { if (!done) { done = true; compute($('#cp-full').checked); } };
       requestAnimationFrame(() => requestAnimationFrame(go));
       setTimeout(go, 120);
     }, now ? 30 : 350);
@@ -183,12 +193,13 @@
     document.body.classList.toggle('cp-is-busy', on);
   }
 
-  function compute() {
+  function compute(full) {
     if (!design) { setBusy(false); return; }
     const t0 = performance.now();
     try {
       plan.designName = design.name;
-      result = CP.split(design, plan);
+      nested = null;
+      result = CP.split(design, full ? plan : Object.assign({}, plan, { draft: true }));
       instances = CP.instances(result, plan);
       nested = CP.nest(instances, plan);
     } catch (e) {
@@ -198,11 +209,16 @@
       return;
     }
     setBusy(false);
-    $('#cp-status').textContent = `${result.arms !== result.sym ? `${result.arms} arms, ${result.sym}-fold overall` : `${result.sym}-fold symmetric`} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+    $('#cp-run').classList.remove('stale');
+    const exp = $('[data-cp="export-all"]');
+    exp.disabled = result.draft;
+    exp.title = result.draft ? DRAFT_NOTE : exp.dataset.title;
+    $('#cp-status').textContent = `${full ? '' : 'Draft · '}${result.arms !== result.sym ? `${result.arms} arms, ${result.sym}-fold overall` : `${result.sym}-fold symmetric`} · ${((performance.now() - t0) / 1000).toFixed(1)} s`;
     renderAll();
   }
 
   // ---------- rendering ----------
+  const DRAFT_NOTE = 'Draft outlines: tick Full resolution and run the layout to export cut files';
   const classColor = (i, a = 1) => `hsla(${(i * 67 + 25) % 360}, 62%, 58%, ${a})`;
 
   function renderAll() {
@@ -215,13 +231,15 @@
 
   function renderLayerSeg() {
     const seg = $('#cp-layer-seg');
-    seg.innerHTML = plan.layers.map((l, i) => `<button type="button" data-layer="${i}" class="${i === viewLayer ? 'active' : ''}">${CP.esc(l.name)} layer</button>`).join('') +
-      `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Both layers' seams over the design">Seams</button>` +
+    seg.innerHTML = `<button type="button" data-layer="-1" class="${viewLayer === -1 ? 'active' : ''}" title="Every layer, side by side">${plan.layers.map((l) => CP.esc(l.name)).join(' & ')}</button>` +
+      plan.layers.map((l, i) => `<button type="button" data-layer="${i}" class="${i === viewLayer ? 'active' : ''}">${CP.esc(l.name)} layer</button>`).join('') +
       `<button type="button" data-layer="-2" class="${viewLayer === -2 ? 'active' : ''}" title="Every piece, pulled apart in 3D">Exploded</button>`;
     $('#cp-explode-wrap').hidden = viewLayer !== -2;
+    $('#cp-seams-wrap').hidden = viewLayer === -2;
     $$('button', seg).forEach((b) => b.addEventListener('click', () => {
       viewLayer = +b.dataset.layer;
-      if (drawing && viewLayer >= 0) drawing.layer = viewLayer; else if (viewLayer < 0) drawing = null;
+      if (viewLayer === -2) drawing = null;
+      else if (drawing && viewLayer >= 0) drawing.layer = viewLayer;
       renderLayerSeg(); drawSplit();
     }));
     renderCuts();
@@ -234,22 +252,24 @@
     btn.textContent = drawing ? 'Finish cut' : '✎ Draw cut';
     const hint = $('#cp-draw-hint');
     hint.hidden = !drawing;
-    hint.textContent = drawing ? `${plan.layers[drawing.layer].name} layer: click points across one arm · double-click or Enter to finish · Backspace undoes a point · Esc cancels` : '';
-    const li = viewLayer >= 0 ? viewLayer : null;
+    hint.textContent = drawing ? `${drawing.pts.length || viewLayer >= 0 || hover ? plan.layers[drawing.layer].name + ' layer' : 'Click on a layer'}: click points across one arm · double-click or Enter to finish · Backspace undoes a point · Esc cancels` : '';
+    const lis = viewLayer >= 0 ? [viewLayer] : viewLayer === -1 ? plan.layers.map((_, i) => i) : [];
     const el = $('#cp-cuts');
-    if (li == null || !plan.layers[li].cuts.length) { el.innerHTML = ''; return; }
-    el.innerHTML = `<span class="muted">${CP.esc(plan.layers[li].name)} cuts:</span> ` + plan.layers[li].cuts.map((c, i) => `
+    el.innerHTML = lis.filter((li) => plan.layers[li].cuts.length).map((li) =>
+      `<span class="muted">${CP.esc(plan.layers[li].name)} cuts:</span> ` + plan.layers[li].cuts.map((c, i) => `
       <span class="cp-cut-chip">Cut ${i + 1}
-        <label title="A tab across the cut, pointing away from the centre"><input type="checkbox" data-cut-tab="${i}" ${c.tab !== false ? 'checked' : ''}> tab</label>
-        <button type="button" data-cut-del="${i}" title="Delete this cut">✕</button></span>`).join('');
-    $$('[data-cut-tab]', el).forEach((cb) => cb.addEventListener('change', () => { plan.layers[li].cuts[+cb.dataset.cutTab].tab = cb.checked; changed(); }));
-    $$('[data-cut-del]', el).forEach((b) => b.addEventListener('click', () => { plan.layers[li].cuts.splice(+b.dataset.cutDel, 1); renderCuts(); changed(); }));
+        <label title="A tab across the cut, pointing away from the centre"><input type="checkbox" data-cut-tab="${li}:${i}" ${c.tab !== false ? 'checked' : ''}> tab</label>
+        <button type="button" data-cut-del="${li}:${i}" title="Delete this cut">✕</button></span>`).join('')).join(' ');
+    const at = (s) => s.split(':').map(Number);
+    $$('[data-cut-tab]', el).forEach((cb) => cb.addEventListener('change', () => { const [li, i] = at(cb.dataset.cutTab); plan.layers[li].cuts[i].tab = cb.checked; changed(); }));
+    $$('[data-cut-del]', el).forEach((b) => b.addEventListener('click', () => { const [li, i] = at(b.dataset.cutDel); plan.layers[li].cuts.splice(i, 1); renderCuts(); changed(); drawSplit(); }));
   }
 
   function startDrawing() {
     if (!result) return;
-    if (viewLayer < 0) { viewLayer = 0; renderLayerSeg(); }
-    drawing = { layer: viewLayer, pts: [] };
+    if (viewLayer === -2) { viewLayer = -1; renderLayerSeg(); }
+    // side by side: the first click picks the layer
+    drawing = { layer: viewLayer >= 0 ? viewLayer : 0, pts: [] };
     renderCuts(); drawSplit();
   }
   function finishDrawing() {
@@ -264,15 +284,18 @@
     renderCuts(); drawSplit();
   }
   function cancelDrawing() { drawing = null; renderCuts(); drawSplit(); }
+  // pointer to disc mm in the panel under it (or, once a cut has points, the panel it's on)
   const toDisc = (e) => {
+    if (!view) return null;
     const r = $('#cp-canvas').getBoundingClientRect();
-    return view ? { x: (e.clientX - r.left - view.W / 2) / view.z, y: (e.clientY - r.top - view.H / 2) / view.z } : null;
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const pn = drawing && drawing.pts.length ? view.panels.find((p) => p.li === drawing.layer)
+      : view.panels.find((p) => Math.abs(sx - p.cx) <= p.pw / 2 && Math.abs(sy - p.cy) <= p.ph / 2);
+    return pn ? { x: (sx - pn.cx) / pn.z, y: (sy - pn.cy) / pn.z, li: pn.li } : null;
   };
 
-  // cut lines of the layer on view: the drawn one bold, its copies on the other arms faint
-  function drawCuts(ctx, z) {
-    const li = drawing ? drawing.layer : viewLayer;
-    if (li < 0 || !plan.layers[li]) return;
+  // cut lines of one layer: the drawn one bold, its copies on the other arms faint
+  function drawCuts(ctx, z, li) {
     const K = result.arms || result.sym; // drawn cuts repeat once per arm
     const line = (pts, a) => { ctx.beginPath(); pts.forEach((q, i) => { const p = G.rotate(q, a); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }); ctx.stroke(); };
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -280,8 +303,8 @@
       for (let k = 1; k < K; k++) { ctx.strokeStyle = 'rgba(160,0,40,0.35)'; ctx.lineWidth = 1.5 / z; line(c.pts, (k * TAU) / K); }
       ctx.strokeStyle = '#a00028'; ctx.lineWidth = 2.5 / z; line(c.pts, 0);
     }
-    if (drawing) {
-      const pts = drawing.pts.concat(hover ? [hover] : []);
+    if (drawing && drawing.layer === li) {
+      const pts = drawing.pts.concat(hover && hover.li === li ? [hover] : []);
       ctx.strokeStyle = '#a00028'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]);
       line(pts, 0);
       ctx.setLineDash([]);
@@ -289,6 +312,37 @@
       ctx.fillStyle = '#a00028';
       for (const p of drawing.pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3.5 / z, 0, TAU); ctx.fill(); }
     }
+  }
+
+  // ring and sector seams of every layer: this panel's own solid red, the other layers' dashed blue
+  function drawSeams(ctx, z, own) {
+    const order = plan.layers.map((_, i) => i).sort((a, b) => (a === own) - (b === own));
+    for (const li of order) {
+      const mine = li === own;
+      ctx.strokeStyle = mine ? '#e0242b' : '#1f7ae0';
+      ctx.lineWidth = (mine ? 2 : 1.5) / z;
+      ctx.setLineDash(mine ? [] : [6 / z, 4 / z]);
+      for (const r of plan.layers[li].rings) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke(); }
+      for (const sc of result.sectors.filter((q) => q.layerIndex === li)) {
+        ctx.beginPath();
+        for (let j = 0; j < sc.S; j++) {
+          const a = sc.phi + j * sc.d;
+          ctx.moveTo(Math.sin(a) * sc.r0, -Math.cos(a) * sc.r0);
+          ctx.lineTo(Math.sin(a) * (sc.r1 + 5), -Math.cos(a) * (sc.r1 + 5));
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+  }
+
+  // one disc view per layer on show: side by side across a wide canvas, stacked on a tall one
+  function panels(W, H) {
+    const lis = viewLayer >= 0 ? [viewLayer] : plan.layers.map((_, i) => i);
+    const n = lis.length, across = W >= H;
+    const pw = across ? W / n : W, ph = across ? H : H / n;
+    const z = (Math.min(pw, ph) * (n > 1 ? 0.45 : 0.47)) / result.ext;
+    return lis.map((li, i) => ({ li, z, pw, ph, cx: across ? pw * (i + 0.5) : W / 2, cy: across ? H / 2 : ph * (i + 0.5) }));
   }
 
   function drawSplit() {
@@ -302,11 +356,8 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#e9e5de';
     ctx.fillRect(0, 0, cv.width, cv.height);
+    view = null;
     if (!result) return;
-    const z = (Math.min(W, H) * 0.47) / result.ext;
-    view = { z, W, H };
-    const set = () => ctx.setTransform(dpr * z, 0, 0, dpr * z, (dpr * W) / 2, (dpr * H) / 2);
-    set();
     const clsIdx = new Map(result.classes.map((c, i) => [c, i]));
     const path = (loops) => {
       const p = new Path2D();
@@ -317,64 +368,55 @@
       return p;
     };
     if (viewLayer === -2) { drawExploded(ctx, path, clsIdx, W, H, dpr); return; }
-    if (viewLayer >= 0) {
-      for (const c of result.classes.filter((k) => k.layerIndex === viewLayer)) {
-        const base = path(c.loops);
-        c.angles.forEach((a, k) => {
-          ctx.save();
-          ctx.rotate(a);
-          ctx.fillStyle = classColor(clsIdx.get(c), k === 0 ? 0.95 : 0.75);
-          ctx.fill(base, 'evenodd');
-          ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-          ctx.lineWidth = 0.8 / z;
-          ctx.stroke(base);
-          ctx.restore();
-        });
-      }
-    } else {
-      // the design in one neutral colour, both layers' seams on top
-      const all = result.classes.filter((k) => k.layerIndex === 0);
-      ctx.fillStyle = '#c9a27e';
-      for (const c of all) {
-        const base = path(c.raw);
-        c.angles.forEach((a) => { ctx.save(); ctx.rotate(a); ctx.fill(base, 'evenodd'); ctx.restore(); });
-      }
-      plan.layers.forEach((l, li) => {
-        ctx.strokeStyle = li === 0 ? '#e0242b' : '#1f7ae0';
-        ctx.lineWidth = 2 / z;
-        ctx.setLineDash(li === 0 ? [] : [6 / z, 4 / z]);
-        for (const r of l.rings) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke(); }
-        for (const sc of result.sectors.filter((q) => q.layerIndex === li)) {
-          ctx.beginPath();
-          for (let j = 0; j < sc.S; j++) {
-            const a = sc.phi + j * sc.d;
-            ctx.moveTo(Math.sin(a) * sc.r0, -Math.cos(a) * sc.r0);
-            ctx.lineTo(Math.sin(a) * (sc.r1 + 5), -Math.cos(a) * (sc.r1 + 5));
-          }
-          ctx.stroke();
-        }
+    view = { W, H, panels: panels(W, H) };
+    for (const pn of view.panels) drawPanel(ctx, pn, dpr, path, clsIdx);
+  }
+
+  function drawPanel(ctx, pn, dpr, path, clsIdx) {
+    const { li, z } = pn;
+    const mine = result.classes.filter((k) => k.layerIndex === li);
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.beginPath(); ctx.rect(pn.cx - pn.pw / 2, pn.cy - pn.ph / 2, pn.pw, pn.ph); ctx.clip();
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * pn.cx, dpr * pn.cy);
+    for (const c of mine) {
+      const base = path(c.loops);
+      c.angles.forEach((a, k) => {
+        ctx.save();
+        ctx.rotate(a);
+        ctx.fillStyle = classColor(clsIdx.get(c), k === 0 ? 0.95 : 0.75);
+        ctx.fill(base, 'evenodd');
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.lineWidth = 0.8 / z;
+        ctx.stroke(base);
+        ctx.restore();
       });
-      ctx.setLineDash([]);
     }
+    if (showSeams) drawSeams(ctx, z, li);
     // pins
     ctx.fillStyle = '#111';
     for (const p of result.pins) { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(plan.pins.diameter / 2, 2.5 / z), 0, TAU); ctx.fill(); }
-    drawCuts(ctx, z);
+    drawCuts(ctx, z, li);
     // labels
-    if (viewLayer >= 0) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (const c of result.classes.filter((k) => k.layerIndex === viewLayer)) {
-        c.angles.forEach((a, k) => {
-          const p = G.rotate(c.label, a);
-          const sx = W / 2 + p.x * z, sy = H / 2 + p.y * z;
-          const txt = c.id + (c.count > 1 ? '-' + (k + 1) : '');
-          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.strokeText(txt, sx, sy);
-          ctx.fillStyle = c.fits ? '#111' : '#c81e1e'; ctx.fillText(txt, sx, sy);
-        });
-      }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const c of mine) {
+      c.angles.forEach((a, k) => {
+        const p = G.rotate(c.label, a);
+        const sx = pn.cx + p.x * z, sy = pn.cy + p.y * z;
+        const txt = c.id + (c.count > 1 ? '-' + (k + 1) : '');
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.strokeText(txt, sx, sy);
+        ctx.fillStyle = c.fits ? '#111' : '#c81e1e'; ctx.fillText(txt, sx, sy);
+      });
     }
+    if (view.panels.length > 1) {
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillStyle = '#333';
+      ctx.fillText(`${plan.layers[li].name} layer`, pn.cx - pn.pw / 2 + 10, pn.cy - pn.ph / 2 + 8);
+    }
+    ctx.restore();
   }
 
   // Every piece of one disc in an oblique view, layers lifted apart and outer pieces pulled out.
@@ -419,7 +461,7 @@
 
   function renderWarnings() {
     const w = result.warnings.slice();
-    if (nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
+    if (nested && nested.unplaced.length) w.push(`${nested.unplaced.length} piece(s) are too big for the bed and are left off the sheets.`);
     const info = [];
     const tabs = result.joints.reduce((s, j) => s + j.count, 0);
     if (tabs) info.push(`${tabs} ${plan.dovetail.shape === 'knob' ? 'knob' : 'dovetail'} tab(s) per disc, at ${Units.mm(plan.dovetail.fit)} clearance per side. Cut the test coupon first to check the fit.`);
@@ -427,14 +469,14 @@
       info.push(`${sc.layer.name} ring ${sc.band}: ${sc.S} sector seams${sc.layerIndex % 2 ? ', offset half a sector from the face' : ''}.` +
         (sc.hint ? ` Some cross the arms; a ${sc.layer.name.toLowerCase()} seam at about r ${Units.mm(sc.hint)} (just inside the rim) would sector only the rim and keep the arms whole.` : ''));
     }
-    if (plan.nest.group === 'all' && nested.sheets.some((sh) => sh.layer.id === 'mixed') && plan.layers.some((l) => !plan.labels[l.id])) {
+    if (plan.nest.group === 'all' && nested && nested.sheets.some((sh) => sh.layer.id === 'mixed') && plan.layers.some((l) => !plan.labels[l.id])) {
       info.push(`Maximum packing puts face and back pieces on the same panels. Turn on labels for ${plan.layers.filter((l) => !plan.labels[l.id]).map((l) => l.name.toLowerCase()).join(' and ')} pieces too, so they can be told apart after cutting.`);
     }
     const st = result.stiffness;
     if (st && st.rim) info.push(`Rim at r ${Units.mm(st.rim, 0)}: the arms are braced, so no stiffness check.`);
     else if (st && st.ratio <= st.limit) info.push(`Arm stiffness OK: reach ${Units.mm(st.reach, 0)} over mean width ${Units.mm(st.width, 0)} (ratio ${st.ratio.toFixed(1)}, limit ${st.limit}).`);
     $('#cp-warnings').innerHTML = w.map((t) => `<div class="cp-warn">⚠ ${CP.esc(t)}</div>`).join('') +
-      (w.length ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
+      (w.length || !nested ? '' : '<div class="cp-ok">✓ Every piece fits the bed.</div>') +
       info.map((t) => `<div class="cp-info">ℹ ${CP.esc(t)}</div>`).join('');
   }
 
@@ -463,7 +505,14 @@
 
   function renderSheets() {
     const el = $('#cp-sheets');
+    if (!nested) {
+      $('#cp-sheet-totals').textContent = '';
+      $('#cp-report').innerHTML = '';
+      el.innerHTML = '<div class="muted">Not laid out yet. Press <b>Run layout</b>.</div>';
+      return;
+    }
     const sheets = nested.sheets;
+    const off = result.draft ? ` disabled title="${DRAFT_NOTE}"` : '';
     sheets.forEach((sh) => (sh.stats = CP.sheetStats(sh, plan)));
     const tot = sheets.reduce((a, sh) => ({ cut: a.cut + sh.stats.cut, eng: a.eng + sh.stats.engrave, t: a.t + sh.stats.seconds, u: a.u + sh.utilisation, nl: a.nl + sh.stats.unlabelled }), { cut: 0, eng: 0, t: 0, u: 0, nl: 0 });
     $('#cp-sheet-totals').textContent = `${sheets.length} panel(s) of ${Units.size(plan.material.bed.w, plan.material.bed.h)}`;
@@ -480,7 +529,7 @@
       return `<figure class="cp-sheet">
         <figcaption><b>Sheet ${sh.index}</b> · ${CP.esc(sheetTitle(sh))} · ${sh.items.length} piece(s) · ${Math.round(sh.utilisation * 100)}% used<br><span class="muted">${fmt(sh.stats.cut / 1000, 1)} m cut · ${mins(sh.stats.seconds)}</span></figcaption>
         ${svg}
-        <div class="row gap"><button type="button" data-sheet-svg="${sh.index}" class="grow">SVG</button><button type="button" data-sheet-dxf="${sh.index}" class="grow">DXF</button></div>
+        <div class="row gap"><button type="button" data-sheet-svg="${sh.index}" class="grow"${off}>SVG</button><button type="button" data-sheet-dxf="${sh.index}" class="grow"${off}>DXF</button></div>
       </figure>`;
     }).join('') || '<div class="muted">No sheets.</div>';
     $$('[data-sheet-svg]', el).forEach((b) => b.addEventListener('click', () => exportSheet(+b.dataset.sheetSvg, 'svg')));
@@ -490,6 +539,7 @@
   const sheetName = (sh, ext) => `${slug(design.name)}-sheet${String(sh.index).padStart(2, '0')}-${slug(sh.layer.name)}${sh.disc != null ? '-disc' + (sh.disc + 1) : ''}.${ext}`;
 
   function exportSheet(i, kind) {
+    if (result.draft) return;
     const sh = nested.sheets.find((s) => s.index === i);
     if (!sh) return;
     if (kind === 'svg') download(CP.sheetSVG(sh, plan), sheetName(sh, 'svg'), 'image/svg+xml');
@@ -498,7 +548,7 @@
 
   // One ZIP: every sheet as SVG and DXF, the test coupon, a sheet report and the plan itself.
   function exportAll() {
-    if (!nested || !nested.sheets.length) return;
+    if (!nested || !nested.sheets.length || result.draft) return;
     const files = [];
     const csv = [['sheet', 'layer', 'disc', 'pieces', 'used %', 'cut m', 'engrave m', 'minutes', 'piece ids']];
     for (const sh of nested.sheets) {
@@ -550,12 +600,17 @@
     writeInputs();
     bindInputs();
     $('#cp-source').addEventListener('change', (e) => useSource(e.target.value));
+    const exp = $('[data-cp="export-all"]');
+    exp.dataset.title = exp.title;
+    $('#cp-run').addEventListener('click', () => schedule(true));
+    $('#cp-full').addEventListener('change', markStale);
+    $('#cp-show-seams').addEventListener('change', (e) => { showSeams = e.target.checked; drawSplit(); });
     $('#cp-explode').addEventListener('input', (e) => { explode = +e.target.value; drawSplit(); });
     $('#cp-draw-cut').addEventListener('click', () => (drawing ? finishDrawing() : startDrawing()));
     const cv = $('#cp-canvas');
-    cv.addEventListener('click', (e) => { if (!drawing) return; const p = toDisc(e); if (p) { drawing.pts.push(p); drawSplit(); } });
+    cv.addEventListener('click', (e) => { if (!drawing) return; const p = toDisc(e); if (p) { if (!drawing.pts.length) drawing.layer = p.li; drawing.pts.push({ x: p.x, y: p.y }); renderCuts(); drawSplit(); } });
     cv.addEventListener('dblclick', (e) => { if (!drawing) return; e.preventDefault(); finishDrawing(); });
-    cv.addEventListener('mousemove', (e) => { if (!drawing) return; hover = toDisc(e); drawSplit(); });
+    cv.addEventListener('mousemove', (e) => { if (!drawing) return; hover = toDisc(e); if (!drawing.pts.length) { if (hover) drawing.layer = hover.li; renderCuts(); } drawSplit(); });
     cv.addEventListener('mouseleave', () => { if (drawing) { hover = null; drawSplit(); } });
     window.addEventListener('keydown', (e) => {
       if (!drawing || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;

@@ -600,7 +600,9 @@
         const bandJoints = jointsFor(li, r0, r1);
         const tabReach = bandJoints.reach;
         const lowWin = { x: -r1 - 2 - tabReach, y: -r1 - 2 - tabReach, w: 2 * (r1 + 2 + tabReach), h: 2 * (r1 + 2 + tabReach) };
-        let low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
+        // lowAll keeps the holes too, for pieces that keep their low-res outline (draft, oversized)
+        let lowAll = traceBand(design, r0, r1, lowWin, lowPx, bandJoints);
+        let low = lowAll.filter((l) => l.outer);
         if (!low.length) continue;
         // pieces too big for the bed in an outer band: add sector seams
         const big = bi > 0 ? low.filter((l) => !fitsBed(CP.minRect(l.pts))) : [];
@@ -616,7 +618,8 @@
             bandJoints.seams = { angles: Array.from({ length: S }, (_, j) => phi + j * d), r0: rIn, r1: rOut, w: lowPx * 2.5 };
             bandJoints.sector = { S, phi, d, r0: rIn, r1: rOut };
             sectors.push({ layerIndex: li, layer, band: bi, S, phi, d, r0: rIn, r1: rOut });
-            low = traceBand(design, r0, r1, lowWin, lowPx, bandJoints).filter((l) => l.outer);
+            lowAll = traceBand(design, r0, r1, lowWin, lowPx, bandJoints);
+            low = lowAll.filter((l) => l.outer);
             if (S % K && K % S) warnings.push(`${layer.name} ring ${bi}: ${S} sectors doesn't match the ${K}-fold symmetry, so the sector pieces aren't all identical.`);
             // seams that can't all fall between arms cut arms up: suggest sectoring only the rim
             if (S > K) {
@@ -648,7 +651,7 @@
               G.dist(o.c, target) < Math.max(1.5, lowPx * 3));
             if (hit) { used.add(hit); members.push({ loop: hit, angle: (k * TAU) / n }); }
           }
-          classes.push(traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan, bandJoints));
+          classes.push(traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, lowAll, plan, bandJoints));
         }
       }
     });
@@ -746,15 +749,16 @@
       if (c.fits && (c.fit.h < 25 || c.area < 1500)) warnings.push(`${c.id} (${c.name}) is only ${Units.mm(c.fit.h, 0)} wide: a sliver that's fragile to cut and glue. Move a seam so it doesn't graze the material.`);
     }
     if (plan.pins.enabled && !pins.length && plan.layers.length > 1) warnings.push('No alignment pins could be placed: the parts are too narrow at the pin radii, or the ring seams are too close together.');
-    return { classes, pins, warnings, sym: K, arms: N, cutReach, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
+    return { classes, pins, warnings, draft: !!plan.draft, sym: K, arms: N, cutReach, ext, sectors, stiffness, joints: [...joints.entries()].map(([k, j]) => ({ key: k, count: j.count, tabs: j.tabs })) };
   }
 
   // High-resolution outline of one class, from its representative low-res component.
   function traceClass(design, layer, li, bi, r0, r1, rep, members, hiPx, lowPx, low, plan, bandJoints) {
     const b = bbox(rep.pts);
     // a piece that can't fit the bed anyway isn't worth a slow high-resolution trace
+    // (a draft split skips it for every piece: sizes to within about a pixel, much faster)
     const bed = plan.material.bed, mr = CP.minRect(rep.pts);
-    if (mr.w > bed.w - 2 * bed.margin + 10 || mr.h > bed.h - 2 * bed.margin + 10) {
+    if (plan.draft || mr.w > bed.w - 2 * bed.margin + 10 || mr.h > bed.h - 2 * bed.margin + 10) {
       const raw = [rep].concat(low.filter((l) => !l.outer && l.parent === rep));
       return { layer, layerIndex: li, band: bi, r0, r1, raw, count: members.length, angles: members.map((mm) => mm.angle), res: lowPx, rough: true };
     }

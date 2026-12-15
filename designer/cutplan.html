@@ -17,6 +17,8 @@
     <div class="top-actions">
       <a class="btn" href="index.html" title="Back to the designer">← Designer</a>
       <select id="cp-source" title="Pick a design: the one in the designer, or one from your library"></select>
+      <button id="cp-run" class="primary" title="Split the design and lay the pieces out on sheets with the current settings">Run layout</button>
+      <label class="cp-full" title="Off: pieces are traced coarsely, which is quick and fine for trying settings. On: every piece is traced at full resolution (slower), needed to export cut files."><input type="checkbox" id="cp-full"> Full resolution</label>
       <button data-cp="open" title="Open a .spinner.json design file">Open design…</button>
       <span class="sep"></span>
       <button data-cp="save-plan" title="Save these settings with the design as a .cutplan.json file">Save plan</button>
@@ -95,6 +97,7 @@
         <h2>Split <span class="hint" id="cp-status"></span></h2>
         <div class="row gap cp-split-tools">
           <div class="seg cp-layer-seg" id="cp-layer-seg"></div>
+          <label class="cp-seams-toggle" id="cp-seams-wrap" title="Draw every layer's seams over the pieces: this layer's solid red, the other layer's dashed blue"><input type="checkbox" id="cp-show-seams"> Seams</label>
           <button type="button" id="cp-draw-cut" title="Draw a cut line across one arm; it's copied to every arm. Click points, double-click or Enter to finish, Esc to cancel, Backspace to undo a point.">✎ Draw cut</button>
         </div>
         <div class="cp-canvas-wrap"><canvas id="cp-canvas"></canvas>
@@ -106,16 +109,18 @@
         <div id="cp-warnings" class="cp-warnings"></div>
       </section>
 
-      <section class="card">
+      <div class="cp-results">
+      <section class="card cp-pieces-card">
         <h2>Pieces <span class="hint" id="cp-totals"></span></h2>
         <div class="cp-table-wrap"><table class="cp-table" id="cp-pieces"></table></div>
       </section>
 
-      <section class="card">
+      <section class="card cp-sheets-card">
         <h2>Sheets <span class="hint" id="cp-sheet-totals"></span></h2>
         <div class="cp-report" id="cp-report"></div>
         <div class="cp-sheets" id="cp-sheets"></div>
       </section>
+      </div>
     </main>
   </div>
 
