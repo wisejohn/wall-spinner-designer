@@ -3,6 +3,14 @@
   const { S } = WS;
   const TAU = Math.PI * 2;
   const HANDLE_R = 6; // px hit radius
+  const HANDLE_ON = '#0ca678';  // bezier handles of the selected point
+  const HANDLE_OFF = 'rgba(12,166,120,0.85)'; // all other bezier handles
+  // point colours by type (shape is also different: circle / triangle / square)
+  const POINT_STYLE = {
+    smooth: { c: '#1f7ae0', halo: 'rgba(31,122,224,0.22)' },
+    corner: { c: '#7048e8', halo: 'rgba(112,72,232,0.22)' },
+    sharp: { c: '#c2255c', halo: 'rgba(194,37,92,0.22)' },
+  };
 
   const E = {};
   let canvas, ctx, layer, lctx, hitCtx;
@@ -222,15 +230,29 @@
     }
     s.nodes.forEach((n, i) => {
       const p = toScreen(n);
-      // bezier handles
+      const isSel = i === S.sel.node;
+      // bezier handles: small teal dots on teal lines. The selected point's
+      // handles are bold and solid; the rest are faint and dashed.
       for (const h of [n.hi, n.ho]) {
         if (!h) continue;
         const q = toScreen({ x: n.x + h.x, y: n.y + h.y });
-        ctx.strokeStyle = 'rgba(31,122,224,0.8)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = isSel ? HANDLE_ON : HANDLE_OFF;
+        ctx.lineWidth = isSel ? 1.5 : 1;
+        ctx.setLineDash(isSel ? [] : [3, 2]);
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-        ctx.fillStyle = '#fff';
-        ctx.beginPath(); ctx.arc(q.x, q.y, 4, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.setLineDash([]);
+        // selected point's handles: filled; the others: outlined
+        ctx.beginPath(); ctx.arc(q.x, q.y, isSel ? 4.5 : 3.5, 0, TAU);
+        if (isSel) {
+          ctx.fillStyle = HANDLE_ON;
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+          ctx.strokeStyle = HANDLE_OFF;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
       }
       // width handle
       if (s.type === 'stroke') {
@@ -243,14 +265,27 @@
         ctx.moveTo(wp.x, wp.y - 5); ctx.lineTo(wp.x + 5, wp.y); ctx.lineTo(wp.x, wp.y + 5); ctx.lineTo(wp.x - 5, wp.y);
         ctx.closePath(); ctx.fill();
       }
-      const isSel = i === S.sel.node;
-      ctx.fillStyle = isSel ? '#1f7ae0' : '#fff';
-      ctx.strokeStyle = '#1f7ae0';
-      ctx.lineWidth = 1.5;
-      const r = 4.5;
+      // the point itself. Shape and colour say its type:
+      // smooth = blue circle, corner = violet triangle, sharp = magenta square.
+      const kind = n.smooth ? 'smooth' : (n.hi || n.ho) ? 'corner' : 'sharp';
+      const T = POINT_STYLE[kind];
+      const r = isSel ? 7.5 : 6.5;
+      if (isSel) {
+        ctx.fillStyle = T.halo;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r + 5, 0, TAU); ctx.fill();
+      }
+      ctx.fillStyle = isSel ? T.c : '#fff';
+      ctx.strokeStyle = T.c;
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      if (n.smooth) ctx.arc(p.x, p.y, r, 0, TAU);
-      else ctx.rect(p.x - r, p.y - r, 2 * r, 2 * r);
+      if (kind === 'smooth') ctx.arc(p.x, p.y, r, 0, TAU);
+      else if (kind === 'sharp') ctx.rect(p.x - r, p.y - r, 2 * r, 2 * r);
+      else {
+        ctx.moveTo(p.x, p.y - r * 1.2);
+        ctx.lineTo(p.x + r * 1.1, p.y + r * 0.8);
+        ctx.lineTo(p.x - r * 1.1, p.y + r * 0.8);
+        ctx.closePath();
+      }
       ctx.fill(); ctx.stroke();
     });
   }
@@ -300,8 +335,11 @@
         for (const h of [n.hi, n.ho]) {
           if (!h) continue;
           const q = toScreen({ x: n.x + h.x, y: n.y + h.y });
+          ctx.strokeStyle = HANDLE_ON;
           ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
-          ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = HANDLE_ON;
+          ctx.beginPath(); ctx.arc(q.x, q.y, 3.5, 0, TAU); ctx.fill();
+          ctx.strokeStyle = '#1f7ae0';
         }
       });
     }
