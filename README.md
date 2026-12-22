@@ -6,7 +6,7 @@ The app is plain HTML, CSS and JavaScript. It has no build step and no dependenc
 
 ## Run it
 
-Serve the `designer/` folder with any static web server:
+Serve the `designer/` folder with any static web serverr:
 
 ```powershell
 python -m http.server 5173 --directory designer
@@ -33,22 +33,23 @@ Then open http://localhost:5173. Or use the live version at https://wisejohn.git
   - Constant counter-rotation.
   - **Yo-yo**: ramps up, holds at speed, ramps down, pauses, then reverses.
   - Pendulum (sine).
-  
+
   A speed-profile graph shows where you are in the cycle.
+
 - **Connectivity check**: the status bar warns when arms don't connect to the hub, because those pieces would fall out when cut.
 - **Design library** (`Ctrl+Shift+L`): keeps named designs in the browser with thumbnails. Save, overwrite, rename, duplicate and delete them, open one into the editor or the cut planner, and export or import the whole library (or single entries) as JSON. The trace image is only stored when **Save in file** is ticked, because images are large.
 - **Save and open**: saves designs as `.spinner.json` files. Open them again, or drag one onto the window. The app also autosaves in the browser and has undo and redo.
 
 ## Export
 
-| Format | Use |
-| --- | --- |
-| SVG | Laser cutting. One merged hairline cut path in mm, with an option for 2 copies side by side. A filled variant is available for vinyl or CNC preview. |
-| DXF (R12) | Laser cutting or CAD. Closed polylines on a `CUT` layer, in mm. |
-| STL | 3D printing. A watertight solid extruded to the material thickness. |
-| OpenSCAD | Editable 3D source (`linear_extrude` of the outline). |
+| Format      | Use                                                                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SVG         | Laser cutting. One merged hairline cut path in mm, with an option for 2 copies side by side. A filled variant is available for vinyl or CNC preview.                         |
+| DXF (R12)   | Laser cutting or CAD. Closed polylines on a `CUT` layer, in mm.                                                                                                              |
+| STL         | 3D printing. A watertight solid extruded to the material thickness.                                                                                                          |
+| OpenSCAD    | Editable 3D source (`linear_extrude` of the outline).                                                                                                                        |
 | Print / PDF | A paper cutting template at true scale. Large discs are tiled across Letter, Legal, Tabloid, A4 or A3 pages, with overlap bands, registration marks and a 50 mm scale check. |
-| PNG | Image of the preview. |
+| PNG         | Image of the preview.                                                                                                                                                        |
 
 ### Cut planner (large spinners)
 
